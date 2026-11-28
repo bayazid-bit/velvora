@@ -26,3 +26,26 @@ else:
     s+="\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
 open(p,'w').write(s)
 PY
+
+# lint crashes on a tooling bug; it is not needed to build the APK
+if [ -f android/build.gradle.kts ]; then
+cat >> android/build.gradle.kts <<'KTS'
+
+allprojects {
+    tasks.configureEach {
+        if (name.startsWith("lintVital") || name.startsWith("lintAnalyze")) {
+            enabled = false
+        }
+    }
+}
+KTS
+else
+cat >> android/build.gradle <<'GRD'
+
+allprojects {
+    tasks.configureEach { t ->
+        if (t.name.startsWith('lintVital') || t.name.startsWith('lintAnalyze')) { t.enabled = false }
+    }
+}
+GRD
+fi

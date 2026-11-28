@@ -12,3 +12,17 @@ s=s.replace('<application',perms+'<application',1)
 s=s.replace('android:label="velvora"','android:label="Velvora"')
 open(p,'w').write(s)
 PY
+
+# enable core library desugaring (needed by ota_update)
+python3 - <<'PY'
+import os
+if os.path.exists('android/app/build.gradle.kts'):
+    p='android/app/build.gradle.kts'; s=open(p).read()
+    s=s.replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
+    s+='\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+else:
+    p='android/app/build.gradle'; s=open(p).read()
+    s=s.replace('compileOptions {','compileOptions {\n        coreLibraryDesugaringEnabled true',1)
+    s+="\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+open(p,'w').write(s)
+PY

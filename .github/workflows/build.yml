@@ -1,0 +1,29 @@
+name: build-apk
+on:
+  push: {branches: [main]}
+  workflow_dispatch: {}
+permissions: {contents: write}
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - name: Prepare project
+        run: bash tools/ci_prepare.sh
+      - name: Signing key
+        run: |
+          mkdir -p ~/.android
+          echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > ~/.android/debug.keystore
+      - name: Build
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk velvora.apk
+          gh release create "v${{ github.run_number }}" velvora.apk --title "Velvora v${{ github.run_number }}" --notes "${MSG:-Bug fixes and improvements}"

@@ -1,0 +1,13 @@
+android/
+ios/
+web/
+linux/
+macos/
+windows/
+build/
+.dart_tool/
+pubspec.*
+node_modules/
+.wrangler/
+*.keystore
+google-services.json

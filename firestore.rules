@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function admin() {
+      return signedIn() && request.auth.token.email == 'bayazid.mtu@gmail.com' && request.auth.token.email_verified == true;
+    }
+    function ownUpdate() {
+      let d = request.resource.data; let o = resource.data;
+      return d.diff(o).affectedKeys().hasOnly(['coins','msgCount','lastDaily','lastSeen','claimRef'])
+        && (d.msgCount == o.msgCount || d.msgCount == o.msgCount + 1)
+        && (
+          d.coins == o.coins
+          || d.coins == o.coins - 1
+          || (d.coins == o.coins + 5 && d.lastDaily == request.time && o.lastDaily < request.time - duration.value(20, 'h'))
+          || (d.coins == o.coins + 20 && d.claimRef is string
+              && !exists(/databases/$(database)/documents/claims/$(d.claimRef))
+              && existsAfter(/databases/$(database)/documents/claims/$(d.claimRef)))
+        );
+    }
+    match /users/{u} {
+      allow read: if admin() || request.auth.uid == u;
+      allow create: if request.auth.uid == u && request.resource.data.coins == 30
+                    && request.resource.data.msgCount == 0 && request.resource.data.lastDaily == request.time;
+      allow update: if admin() || (request.auth.uid == u && ownUpdate());
+      match /chats/{c} {
+        allow read: if admin() || request.auth.uid == u;
+        allow write: if request.auth.uid == u;
+        match /msgs/{m} {
+          allow read: if admin() || request.auth.uid == u;
+          allow write: if request.auth.uid == u;
+        }
+      }
+    }
+    match /refcodes/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && !exists(/databases/$(database)/documents/refcodes/$(code));
+    }
+    match /referrals/{referee} {
+      allow read: if signedIn() && (admin() || request.auth.uid == referee || resource.data.referrer == request.auth.uid);
+      allow create: if request.auth.uid == referee && request.resource.data.referrer != referee
+                    && exists(/databases/$(database)/documents/users/$(request.resource.data.referrer));
+    }
+    match /claims/{referee} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.referrer == request.auth.uid
+        && get(/databases/$(database)/documents/referrals/$(referee)).data.referrer == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(referee)).data.msgCount >= 5;
+    }
+    match /characters/{id} {
+      allow read: if signedIn() && (resource.data.public == true || resource.data.owner == request.auth.uid || admin());
+      allow create: if signedIn() && request.resource.data.owner == request.auth.uid && request.resource.data.age >= 18;
+      allow update, delete: if admin() || resource.data.owner == request.auth.uid;
+    }
+    match /events/{e} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow read: if admin();
+    }
+    match /orders/{o} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending';
+      allow read: if admin() || resource.data.uid == request.auth.uid;
+      allow update: if admin();
+    }
+    match /config/{c} {
+      allow read: if true;
+      allow write: if admin();
+    }
+  }
+}

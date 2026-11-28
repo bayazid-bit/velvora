@@ -1,0 +1,7 @@
+name = "velvora-ai"
+main = "index.js"
+compatibility_date = "2024-11-01"
+[vars]
+FIREBASE_PROJECT = "velvora-101ed"
+MODEL = "cognitivecomputations/dolphin-mistral-24b-venice-edition:free"
+SITE = "https://velvora-101ed.web.app"

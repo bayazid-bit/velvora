@@ -284,7 +284,7 @@ class _DS extends State<Discover> {
                           Text(x.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
                           Text(x.tagline, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70)),
                         ])),
-                      ])))
+                      ]))))
                 ]))),
               SliverPadding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 90), sliver: SliverGrid.builder(
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.68),

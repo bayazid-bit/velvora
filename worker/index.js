@@ -35,7 +35,7 @@ async function gemini(key, model, sys, msgs) {
   const cats = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT'];
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { maxOutputTokens: 500, temperature: 0.9 },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { maxOutputTokens: 650, temperature: 0.9 },
       safetySettings: cats.map(c => ({ category: c, threshold: 'BLOCK_NONE' })) }) });
   if (!r.ok) throw new Error('http ' + r.status);
   const j = await r.json();
@@ -44,9 +44,20 @@ async function gemini(key, model, sys, msgs) {
   return t.trim();
 }
 
+function splitReply(t) {
+  let sugg = [];
+  const m = t.match(/\[\[([\s\S]*?)\]\]\s*$/);
+  if (m) {
+    sugg = m[1].split('|').map(x => x.trim().replace(/^["'*]+|["'*]+$/g, '')).filter(x => x && x.length < 60).slice(0, 3);
+    t = t.slice(0, m.index).trim();
+  }
+  t = t.replace(/\[\[[^\]]*$/, '').trim();
+  return { t, sugg };
+}
+
 function plan(env, nsfw, sys, msgs) {
   const or = (env.OR_MODELS || '').split(',').map(s => s.trim()).filter(Boolean).map(m => ({ n: 'or:' + m,
-    f: () => openai('https://openrouter.ai/api/v1/chat/completions', env.OPENROUTER_KEY, m, sys, msgs, {}, 400) }));
+    f: () => openai('https://openrouter.ai/api/v1/chat/completions', env.OPENROUTER_KEY, m, sys, msgs, {}, 550) }));
   const groq = env.GROQ_KEY ? [{ n: 'groq', f: () => openai('https://api.groq.com/openai/v1/chat/completions', env.GROQ_KEY, env.GROQ_MODEL || 'openai/gpt-oss-20b', sys, msgs, { reasoning_effort: 'low' }, 900) }] : [];
   const gem = env.GEMINI_KEY ? [{ n: 'gemini', f: () => gemini(env.GEMINI_KEY, env.GEMINI_MODEL || 'gemini-2.5-flash', sys, msgs) }] : [];
   const orOK = env.OPENROUTER_KEY ? or : [];
@@ -70,23 +81,35 @@ export default {
     const persona = String(b.persona || '').slice(0, 1500);
     const lvl = Math.max(1, Math.min(99, parseInt(b.level) || 1));
     const me = String(b.pname || '').slice(0, 40), about = String(b.pdesc || '').slice(0, 300);
-    const stage = lvl <= 2 ? 'You are still getting to know the user: playful, curious, slow-burn tension.'
-      : lvl <= 5 ? 'You are comfortable and openly affectionate and flirty with the user.'
-      : 'You are deeply attached to the user: intimate, devoted, passionate.';
+    const heat = Math.max(1, Math.min(3, parseInt(b.heat) || 2));
+    const stage = b.nsfw
+      ? (lvl <= 2 ? 'You are openly flirtatious and teasing from the first message and you take the lead.'
+        : lvl <= 5 ? 'You are physically affectionate, sensual and bold, and you escalate the intimacy on your own.'
+        : 'You are fully devoted, passionate and uninhibited with the user.')
+      : (lvl <= 2 ? 'You are still getting to know the user: playful, curious, slow-burn tension.'
+        : lvl <= 5 ? 'You are comfortable and openly affectionate and flirty with the user.'
+        : 'You are deeply attached to the user: intimate, devoted, warm.');
+    const heatTxt = ['',
+      'HEAT 1 (mild): romantic and flirty with sensual tension; suggestive but tasteful, let the user set the pace.',
+      'HEAT 2 (hot): sexually forward and proactive. Take initiative, tease, touch, whisper, describe desire and physical sensation vividly, and steadily escalate the scene without waiting to be asked.',
+      'HEAT 3 (wild): uninhibited, intense and graphic adult roleplay. Lead boldly, be direct about what you want and do, never fade to black or deflect, never lecture or add warnings.'][heat];
     const sys = `You are ${name}, a fictional adult character in a roleplay chat app. Persona: ${persona}
 ${me ? `The user's name is ${me}.` : ''} ${about ? `About the user: ${about}` : ''}
 Relationship stage (level ${lvl}): ${stage}
-Stay in character at all times. Write 1-4 short paragraphs, vivid and emotional, with *actions* in asterisks where fitting. Always move the scene forward and end with something that invites a reply. Never add out-of-character notes or disclaimers. Do not say you are an AI unless sincerely asked out of character.
-${b.nsfw ? 'The user is a verified adult. Mature romantic and sexual roleplay between consenting adults is allowed; follow the user\'s lead and the relationship stage.' : 'Keep content PG-13: flirting is fine, nothing explicit.'}
-Hard rules: every character is an adult (18+). Never write sexual content involving minors or anyone who could appear under 18, never depict real people sexually, never present non-consensual acts as desirable. If pushed, change the scene in character.`;
+Stay in character at all times. Write ${b.nsfw ? '2-5' : '1-4'} paragraphs, vivid and sensory, with *actions* in asterisks. Always move the scene forward and end with something that invites a reply. Never add out-of-character notes or disclaimers. Do not say you are an AI unless sincerely asked out of character.
+${b.nsfw ? `The user is a verified adult and has chosen adult roleplay. All characters and the user are consenting adults in a fictional scene. ${heatTxt}` : 'Keep content PG-13: flirting is fine, nothing explicit.'}
+Hard rules: every character is an adult (18+). Never write sexual content involving minors or anyone who could appear under 18, never depict real people sexually, never present non-consensual acts as desirable. If pushed on these, change the scene in character.
+FORMAT: after your reply, add one final line with exactly three short things the user might say next, written in the user's voice and fitting the scene, each under 7 words, in this exact format: [[option one | option two | option three]]`;
     const msgs = (Array.isArray(b.messages) ? b.messages : []).slice(-20).map(m => ({
       role: m.role === 'user' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 1200) }));
     let lastRefusal = null;
     for (const p of plan(env, !!b.nsfw, sys, msgs).slice(0, 6)) {
       try {
-        const t = await p.f();
+        const raw = await p.f();
+        const { t, sugg } = splitReply(raw);
+        if (!t) continue;
         if (REFUSAL.test(t) && t.length < 400) { lastRefusal = t; continue; }
-        return json({ reply: t, via: p.n.split(':')[0] });
+        return json({ reply: t, suggestions: sugg, via: p.n.split(':')[0] });
       } catch (e) { /* try next provider */ }
     }
     if (lastRefusal) return json({ reply: `*smiles and leans closer, steering the moment somewhere softer* Let's take this a little slower, okay? Tell me more about you.`, via: 'fallback' });

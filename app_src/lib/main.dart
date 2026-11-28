@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 import 'characters.dart';
 import 'chat.dart';
+import 'daily.dart';
 import 'charpage.dart';
 import 'config.dart';
 import 'create.dart';
@@ -261,6 +262,7 @@ class _DS extends State<Discover> {
                       decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), gradient: const LinearGradient(colors: [Color(0x55FF2D75), Color(0x558E2DE2)])),
                       child: Text('📣 $t'));
                 })),
+              const SliverToBoxAdapter(child: DailyBanner()),
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 6), child: TextField(
                 onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
                 decoration: InputDecoration(hintText: 'Search companions…', prefixIcon: const Icon(Icons.search), filled: true, fillColor: Colors.white10,

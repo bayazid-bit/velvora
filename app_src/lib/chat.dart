@@ -12,8 +12,8 @@ import 'profile.dart';
 import 'util.dart';
 
 class Msg {
-  String? id; String role, text;
-  Msg(this.id, this.role, this.text);
+  String? id; String role, text; bool fresh;
+  Msg(this.id, this.role, this.text, {this.fresh = false});
 }
 
 class ChatScreen extends StatefulWidget {
@@ -27,14 +27,18 @@ class _CS extends State<ChatScreen> {
   final ctl = TextEditingController();
   final sc = ScrollController();
   bool busy = false, loading = true, burst = false;
-  int coins = 0, xp = 0;
+  int coins = 0, xp = 0, heat = 2;
+  List<String> sugg = [];
   String pname = '', pdesc = '';
   StreamSubscription? sub;
   Char get ch => widget.ch;
   int get level => xp ~/ 15 + 1;
   DocumentReference<Map<String, dynamic>> get chat => fs.collection('users').doc(uid).collection('chats').doc(ch.id);
   DocumentReference<Map<String, dynamic>> get userRef => fs.collection('users').doc(uid);
-  static const quick = ['😘 Flirt with me', 'Tell me about you', 'Surprise me', 'Continue…'];
+  List<String> get defaults => ch.nsfw
+      ? ['😘 Come closer', 'Tell me what you want', 'Take the lead']
+      : ['Tell me about you', 'Surprise me', 'What are you up to?'];
+  static const heatIcons = ['', '🌶 Mild', '🔥 Hot', '🌋 Wild'];
 
   @override
   void initState() {
@@ -53,6 +57,7 @@ class _CS extends State<ChatScreen> {
     try {
       final meta = await chat.get();
       xp = ((meta.data()?['xp'] ?? 0) as num).toInt();
+      heat = ((meta.data()?['heat'] ?? 2) as num).toInt().clamp(1, 3);
       final q = await chat.collection('msgs').orderBy('t', descending: true).limit(40).get();
       msgs.addAll(q.docs.reversed.map((d) => Msg(d.id, d['role'].toString(), d['text'].toString())));
     } catch (_) {}
@@ -72,15 +77,16 @@ class _CS extends State<ChatScreen> {
           FilledButton(onPressed: () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen())); }, child: const Text('Get coins'))],
       ));
 
-  Future<String> ai(List<Msg> hist) async {
+  Future<Map<String, dynamic>> ai(List<Msg> hist) async {
     final tok = await FirebaseAuth.instance.currentUser!.getIdToken();
     final h = hist.length > 20 ? hist.sublist(hist.length - 20) : hist;
     final r = await http.post(Uri.parse('$workerUrl/chat'),
         headers: {'Authorization': 'Bearer $tok', 'Content-Type': 'application/json'},
-        body: jsonEncode({'name': ch.name, 'persona': ch.persona, 'nsfw': ch.nsfw, 'level': level, 'pname': pname, 'pdesc': pdesc,
+        body: jsonEncode({'name': ch.name, 'persona': ch.persona, 'nsfw': ch.nsfw, 'level': level, 'heat': heat, 'pname': pname, 'pdesc': pdesc,
           'messages': h.map((m) => {'role': m.role, 'text': m.text}).toList()})).timeout(const Duration(seconds: 70));
     if (r.statusCode != 200) throw Exception('server ${r.statusCode}');
-    return (jsonDecode(r.body)['reply'] as String).trim();
+    final j = jsonDecode(r.body) as Map<String, dynamic>;
+    return {'reply': (j['reply'] as String).trim(), 'sugg': ((j['suggestions'] as List?) ?? []).map((e) => e.toString()).toList()};
   }
 
   Future<void> send([String? q]) async {
@@ -90,19 +96,24 @@ class _CS extends State<ChatScreen> {
     setState(() { msgs.add(Msg(null, 'user', text)); busy = true; if (q == null) ctl.clear(); });
     toEnd();
     try {
-      final reply = await ai(msgs);
+      final res = await ai(msgs);
+      final reply = res['reply'] as String;
       final now = DateTime.now().millisecondsSinceEpoch;
       final uRef = chat.collection('msgs').doc(), bRef = chat.collection('msgs').doc();
       final newXp = xp + 1;
       final b = fs.batch();
       b.set(uRef, {'role': 'user', 'text': text, 't': Timestamp.fromMillisecondsSinceEpoch(now)});
       b.set(bRef, {'role': 'assistant', 'text': reply, 't': Timestamp.fromMillisecondsSinceEpoch(now + 1)});
-      b.set(chat, {...ch.toMap(), 'last': reply, 'updated': FieldValue.serverTimestamp(), 'xp': FieldValue.increment(1)}, SetOptions(merge: true));
+      b.set(chat, {...ch.toMap(), 'last': reply, 'heat': heat, 'updated': FieldValue.serverTimestamp(), 'xp': FieldValue.increment(1)}, SetOptions(merge: true));
       b.update(userRef, {'coins': FieldValue.increment(-1), 'msgCount': FieldValue.increment(1), 'lastSeen': FieldValue.serverTimestamp()});
       await b.commit();
       if (!mounted) return;
       final up = newXp % 15 == 0;
-      setState(() { msgs.last.id = uRef.id; msgs.add(Msg(bRef.id, 'assistant', reply)); xp = newXp; if (up) burst = true; });
+      setState(() {
+        for (final m in msgs) { m.fresh = false; }
+        msgs.last.id = uRef.id; msgs.add(Msg(bRef.id, 'assistant', reply, fresh: true)); xp = newXp; if (up) burst = true;
+        final sg = (res['sugg'] as List<String>); sugg = sg.isNotEmpty ? sg : defaults;
+      });
       if (up) {
         HapticFeedback.mediumImpact();
         Future.delayed(const Duration(milliseconds: 2200), () { if (mounted) setState(() => burst = false); });
@@ -123,13 +134,14 @@ class _CS extends State<ChatScreen> {
     final last = msgs.last;
     setState(() => busy = true);
     try {
-      final reply = await ai(msgs.sublist(0, msgs.length - 1));
+      final res = await ai(msgs.sublist(0, msgs.length - 1));
+      final reply = res['reply'] as String;
       final b = fs.batch();
       b.update(chat.collection('msgs').doc(last.id), {'text': reply});
       b.set(chat, {'last': reply, 'updated': FieldValue.serverTimestamp()}, SetOptions(merge: true));
       b.update(userRef, {'coins': FieldValue.increment(-1), 'lastSeen': FieldValue.serverTimestamp()});
       await b.commit();
-      if (mounted) setState(() => last.text = reply);
+      if (mounted) setState(() { last.text = reply; last.fresh = true; final sg = (res['sugg'] as List<String>); sugg = sg.isNotEmpty ? sg : defaults; });
     } catch (e) {
       if (mounted) snack(context, 'Failed: $e');
     }
@@ -149,7 +161,7 @@ class _CS extends State<ChatScreen> {
       for (final d in q.docs) { b.delete(d.reference); }
       b.delete(chat);
       await b.commit();
-      if (mounted) setState(() { msgs.clear(); msgs.add(Msg(null, 'assistant', ch.greeting)); xp = 0; });
+      if (mounted) setState(() { msgs.clear(); msgs.add(Msg(null, 'assistant', ch.greeting)); xp = 0; sugg = []; });
     } catch (e) { if (mounted) snack(context, 'Failed: $e'); }
   }
 
@@ -170,7 +182,9 @@ class _CS extends State<ChatScreen> {
               gradient: me ? const LinearGradient(colors: [Color(0xFFFF2D75), Color(0xFF8E2DE2)]) : null,
               borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20),
                   bottomLeft: Radius.circular(me ? 20 : 4), bottomRight: Radius.circular(me ? 4 : 20))),
-            child: SelectableText(m.text, style: const TextStyle(height: 1.35)),
+            child: (!me && m.fresh && isLast)
+                ? TypeText(m.text, onTick: () { if (sc.hasClients) sc.jumpTo(sc.position.maxScrollExtent); })
+                : SelectableText(m.text, style: const TextStyle(height: 1.35)),
           ),
           if (!me && isLast && m.id != null && !busy)
             InkWell(onTap: regen, child: const Padding(padding: EdgeInsets.fromLTRB(6, 0, 6, 6), child: Text('🔄 Regenerate (1 🪙)', style: TextStyle(fontSize: 12, color: Colors.white54)))),
@@ -189,7 +203,7 @@ class _CS extends State<ChatScreen> {
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(ch.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-              Text('💗 Lv $level', style: const TextStyle(fontSize: 11, color: Color(0xFFFF2D75))),
+              Text(ch.nsfw ? '💗 Lv $level  ·  ${heatIcons[heat]}' : '💗 Lv $level', style: const TextStyle(fontSize: 11, color: Color(0xFFFF2D75))),
             ])),
           ]),
           actions: [
@@ -197,9 +211,14 @@ class _CS extends State<ChatScreen> {
             PopupMenuButton<String>(
               onSelected: (v) {
                 if (v == 'reset') reset();
+                if (v.startsWith('heat')) { setState(() => heat = int.parse(v.substring(4))); snack(context, 'Heat: ${heatIcons[heat]}'); }
                 if (v == 'report') { Log.e('report', {'char': ch.id}); snack(context, 'Thanks, we will review this character.'); }
               },
-              itemBuilder: (_) => const [PopupMenuItem(value: 'reset', child: Text('Start over')), PopupMenuItem(value: 'report', child: Text('Report character'))]),
+              itemBuilder: (_) => [
+                if (ch.nsfw) ...[for (int i = 1; i <= 3; i++) PopupMenuItem(value: 'heat$i', child: Text('${heat == i ? '✓ ' : ''}Heat: ${heatIcons[i]}'))],
+                const PopupMenuItem(value: 'reset', child: Text('Start over')),
+                const PopupMenuItem(value: 'report', child: Text('Report character')),
+              ]),
           ],
           bottom: PreferredSize(preferredSize: const Size.fromHeight(4), child: LinearProgressIndicator(value: (xp % 15) / 15, minHeight: 4, color: const Color(0xFFFF2D75), backgroundColor: Colors.white10)),
         ),
@@ -212,9 +231,13 @@ class _CS extends State<ChatScreen> {
                   ? const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(10), child: Dots()))
                   : bubble(msgs[i], i),
             )),
-            if (!busy && !loading) SizedBox(height: 40, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
-              for (final q in quick) Padding(padding: const EdgeInsets.only(right: 8), child: ActionChip(label: Text(q, style: const TextStyle(fontSize: 12)), onPressed: () => send(q))),
-            ])),
+            if (!busy && !loading) SizedBox(height: 44, child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child: ListView(key: ValueKey(sugg.join('|')), scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
+                for (final q in (sugg.isEmpty ? defaults : sugg)) Padding(padding: const EdgeInsets.only(right: 8, top: 4, bottom: 4),
+                    child: ActionChip(backgroundColor: const Color(0xFF2A1638), side: const BorderSide(color: Color(0x66FF2D75)),
+                        label: Text(q, style: const TextStyle(fontSize: 13)), onPressed: () { HapticFeedback.selectionClick(); send(q); })),
+              ]))),
             SafeArea(child: Padding(
               padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
               child: Row(children: [
@@ -256,4 +279,26 @@ class _DotsS extends State<Dots> with SingleTickerProviderStateMixin {
               child: Opacity(opacity: 0.3 + 0.7 * ((math.sin(c.value * 2 * math.pi - i * 0.9) + 1) / 2), child: const CircleAvatar(radius: 4, backgroundColor: Colors.white70))),
         ])),
       );
+}
+
+class TypeText extends StatefulWidget {
+  final String text; final VoidCallback? onTick;
+  const TypeText(this.text, {super.key, this.onTick});
+  @override State<TypeText> createState() => _TypeTextS();
+}
+
+class _TypeTextS extends State<TypeText> {
+  int n = 0; Timer? t;
+  @override
+  void initState() {
+    super.initState();
+    t = Timer.periodic(const Duration(milliseconds: 22), (_) {
+      if (!mounted) return;
+      setState(() => n = math.min(widget.text.length, n + 3));
+      widget.onTick?.call();
+      if (n >= widget.text.length) t?.cancel();
+    });
+  }
+  @override void dispose() { t?.cancel(); super.dispose(); }
+  @override Widget build(BuildContext context) => Text(widget.text.substring(0, n), style: const TextStyle(height: 1.35));
 }

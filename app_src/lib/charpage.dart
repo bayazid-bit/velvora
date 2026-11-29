@@ -7,7 +7,7 @@ import 'chat.dart';
 import 'profile.dart';
 import 'util.dart';
 
-const _pink = Color(0xFFFF2D75);
+const _pink = Color(0xFFFF3FA4);
 const _violet = Color(0xFF8E2DE2);
 const unlockCost = 8;
 
@@ -47,7 +47,7 @@ class CharPage extends StatelessWidget {
           Positioned(top: 30, right: 10, child: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(c))),
         ])));
 
-  void lockedSheet(BuildContext c, int i, int need) => showModalBottomSheet(context: c, backgroundColor: const Color(0xFF1C1126),
+  void lockedSheet(BuildContext c, int i, int need) => showModalBottomSheet(context: c, backgroundColor: const Color(0xFF161432),
       builder: (_) => Padding(padding: const EdgeInsets.all(22), child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Text('🔒 Private photo', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
         const SizedBox(height: 8),
@@ -75,8 +75,8 @@ class CharPage extends StatelessWidget {
                   final open = owned.contains('${ch.id}_$i') || lvl >= need;
                   final url = ch.galleryImage(i);
                   final img = CachedNetworkImage(imageUrl: url, fit: BoxFit.cover, width: 140, height: 210,
-                      placeholder: (_, __) => Container(width: 140, height: 210, color: const Color(0xFF241730)),
-                      errorWidget: (_, __, ___) => Container(width: 140, height: 210, color: const Color(0xFF241730), child: const Icon(Icons.image_not_supported, color: Colors.white24)));
+                      placeholder: (_, __) => Container(width: 140, height: 210, color: const Color(0xFF1B1840)),
+                      errorWidget: (_, __, ___) => Container(width: 140, height: 210, color: const Color(0xFF1B1840), child: const Icon(Icons.image_not_supported, color: Colors.white24)));
                   return GestureDetector(
                     onTap: () => open ? view(context, url) : lockedSheet(context, i, need),
                     child: ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(width: 140, height: 210, child: Stack(fit: StackFit.expand, children: [
@@ -98,7 +98,7 @@ class CharPage extends StatelessWidget {
         body: Stack(children: [
           CustomScrollView(slivers: [
             SliverAppBar(
-              expandedHeight: 460, pinned: true, backgroundColor: const Color(0xFF0A050F),
+              expandedHeight: 460, pinned: true, backgroundColor: const Color(0xFF060521),
               actions: [StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                 stream: fs.collection('users').doc(uid).collection('favs').doc(ch.id).snapshots(),
                 builder: (c, s) {
@@ -107,7 +107,7 @@ class CharPage extends StatelessWidget {
                 })],
               flexibleSpace: FlexibleSpaceBar(background: Stack(fit: StackFit.expand, children: [
                 TweenAnimationBuilder<double>(tween: Tween(begin: 1.0, end: 1.15), duration: const Duration(seconds: 14), builder: (c, v, w) => Transform.scale(scale: v, child: w), child: CharImg(ch)),
-                const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xFF0A050F)]))),
+                const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xFF060521)]))),
               ])),
             ),
             SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 120), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -124,12 +124,12 @@ class CharPage extends StatelessWidget {
               const SizedBox(height: 16),
               const Text('First message', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
               const SizedBox(height: 6),
-              Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFF1C1126), borderRadius: BorderRadius.circular(16)), child: Text(ch.greeting)),
+              Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFF161432), borderRadius: BorderRadius.circular(16)), child: Text(ch.greeting)),
             ]))),
           ]),
           Positioned(left: 20, right: 20, bottom: 24, child: SafeArea(child: Container(
             height: 58, decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), gradient: const LinearGradient(colors: [_pink, _violet]),
-                boxShadow: const [BoxShadow(color: Color(0x88FF2D75), blurRadius: 20)]),
+                boxShadow: const [BoxShadow(color: Color(0x88FF3FA4), blurRadius: 20)]),
             child: TextButton.icon(
               onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatScreen(ch: ch))),
               icon: const Icon(Icons.chat_bubble, color: Colors.white),

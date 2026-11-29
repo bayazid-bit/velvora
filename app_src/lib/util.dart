@@ -18,7 +18,7 @@ Future<void> openUrl(String u) async {
 /// Every event goes to Firebase Analytics (free, unlimited).
 /// Only business-critical events are also written to Firestore (saves the 20k writes/day quota).
 class Log {
-  static const _keep = {'signup', 'order', 'report', 'unlock', 'create_char', 'share', 'claim_ref', 'daily', 'gift'};
+  static const _keep = {'signup', 'order', 'report', 'unlock', 'create_char', 'share', 'claim_ref', 'daily', 'gift', 'feedback'};
   static void e(String type, [Map<String, dynamic>? d]) {
     () async {
       try {

@@ -7,7 +7,7 @@ service cloud.firestore {
     }
     function ownUpdate() {
       let d = request.resource.data; let o = resource.data;
-      return d.diff(o).affectedKeys().hasOnly(['coins','msgCount','lastDaily','lastSeen','claimRef','streak','pname','pdesc','unlock'])
+      return d.diff(o).affectedKeys().hasOnly(['coins','msgCount','lastDaily','lastSeen','claimRef','streak','pname','pdesc','unlock','lastQuest','questBase','badge'])
         && (d.msgCount == o.msgCount || d.msgCount == o.msgCount + 1)
         && (
           d.coins == o.coins
@@ -16,6 +16,9 @@ service cloud.firestore {
           || (d.coins == o.coins - 8 && o.coins >= 8 && d.unlock is string
               && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/unlocks/$(d.unlock))
               && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/unlocks/$(d.unlock)))
+          || (d.coins == o.coins + 5 && d.lastQuest == request.time
+              && o.get('lastQuest', timestamp.date(2000, 1, 1)) < request.time - duration.value(20, 'h')
+              && o.msgCount >= o.get('questBase', 0) + 10 && d.questBase == o.msgCount)
           || (d.coins == o.coins + 20 && d.claimRef is string
               && !exists(/databases/$(database)/documents/claims/$(d.claimRef))
               && existsAfter(/databases/$(database)/documents/claims/$(d.claimRef)))

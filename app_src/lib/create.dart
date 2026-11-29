@@ -47,6 +47,7 @@ class _CrS extends State<CreateScreen> {
         'name': name.text.trim(), 'tagline': tag.text.trim().isEmpty ? 'A new companion' : tag.text.trim(),
         'persona': persona.text.trim(), 'greeting': greet.text.trim().isEmpty ? 'Hi, I am ${name.text.trim()} 💫' : greet.text.trim(),
         'emoji': emoji, 'color': color, 'nsfw': nsfw, 'public': pub, 'age': a, 'tags': tags.toList(),
+        'gender': gender == 'woman' ? 'Female' : gender == 'man' ? 'Male' : 'Non-binary',
         'img': preview ? imgUrl : '', 'owner': uid, 'ownerName': FirebaseAuth.instance.currentUser?.displayName ?? '',
         'createdAt': FieldValue.serverTimestamp(),
       });

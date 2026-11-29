@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -9,6 +10,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'characters.dart';
+import 'charpage.dart';
+import 'theme.dart';
 import 'config.dart';
 import 'profile.dart';
 import 'store.dart';
@@ -33,6 +36,8 @@ class _CS extends State<ChatScreen> {
   int coins = 0, xp = 0, heat = 2, away = 0;
   String pname = '', pdesc = '', pins = '', scene = '', lang = 'English';
   List<String> sugg = [];
+  final stars = <int, int>{};
+  int helpIdx = 0;
   FlutterTts? tts;
   Char get ch => widget.ch;
   int get level => xp ~/ 15 + 1;
@@ -213,21 +218,21 @@ class _CS extends State<ChatScreen> {
     try { await chat.set({'pins': pins}, SetOptions(merge: true)); } catch (_) {}
   }
 
-  void pickScene() => showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1C1126), builder: (_) => SafeArea(child: ListView(shrinkWrap: true, children: [
+  void pickScene() => showModalBottomSheet(context: context, backgroundColor: const Color(0xFF161432), builder: (_) => SafeArea(child: ListView(shrinkWrap: true, children: [
         const Padding(padding: EdgeInsets.all(16), child: Text('🎬 Set the scene', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
-        for (final s in scenes) ListTile(title: Text(s), trailing: scene == s ? const Icon(Icons.check, color: Color(0xFFFF2D75)) : null,
+        for (final s in scenes) ListTile(title: Text(s), trailing: scene == s ? const Icon(Icons.check, color: Color(0xFFFF3FA4)) : null,
             onTap: () { Navigator.pop(context); setState(() => scene = s); snack(context, 'Scene: $s'); }),
         if (scene.isNotEmpty) ListTile(title: const Text('Clear scene'), onTap: () { Navigator.pop(context); setState(() => scene = ''); }),
       ])));
 
-  void giftSheet() => showModalBottomSheet(context: context, backgroundColor: const Color(0xFF1C1126), builder: (_) => SafeArea(child: Padding(
+  void giftSheet() => showModalBottomSheet(context: context, backgroundColor: const Color(0xFF161432), builder: (_) => SafeArea(child: Padding(
         padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('🎁 Send a gift', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           const Text('3 🪙 each • +5 love XP', style: TextStyle(color: Colors.white54)),
           const SizedBox(height: 12),
           Wrap(spacing: 12, runSpacing: 12, children: [for (final g in gifts) GestureDetector(
             onTap: () { Navigator.pop(context); Log.e('gift'); send('*gives ${ch.name} ${g[1]}* ${g[0]}', 3, 5); },
-            child: Container(width: 90, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFF2A1638), borderRadius: BorderRadius.circular(16)),
+            child: Container(width: 90, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFF211D52), borderRadius: BorderRadius.circular(16)),
               child: Column(children: [Text(g[0], style: const TextStyle(fontSize: 34)), const SizedBox(height: 4), const Text('3 🪙', style: TextStyle(fontSize: 12))])))]),
         ]))));
 
@@ -241,6 +246,37 @@ class _CS extends State<ChatScreen> {
     } catch (_) {}
   }
 
+  Future<void> feedbackDialog() async {
+    final c = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Feedback'),
+      content: TextField(controller: c, maxLines: 4, maxLength: 300, decoration: const InputDecoration(hintText: 'What went wrong, or what did you love?')),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Send'))]));
+    if (ok == true && c.text.trim().isNotEmpty) {
+      Log.e('feedback', {'char': ch.id, 't': c.text.trim()});
+      if (mounted) snack(context, 'Thanks for the feedback! 💗');
+    }
+  }
+
+  String get myName => pname.isNotEmpty ? pname : (FirebaseAuth.instance.currentUser?.displayName ?? 'You').split(' ').first;
+
+  Widget avatarFor(bool me) {
+    final photo = FirebaseAuth.instance.currentUser?.photoURL;
+    return CircleAvatar(radius: 16, backgroundColor: me ? kCard2 : ch.c,
+        backgroundImage: me && photo != null ? NetworkImage(photo) : null,
+        child: me ? (photo == null ? const Icon(Icons.person, size: 18) : null) : ClipOval(child: SizedBox(width: 32, height: 32, child: CharImg(ch))));
+  }
+
+  void helpReply() {
+    final s = sugg.isNotEmpty ? sugg : defaults;
+    ctl.text = s[helpIdx % s.length]; helpIdx++;
+    ctl.selection = TextSelection.collapsed(offset: ctl.text.length);
+    HapticFeedback.selectionClick();
+  }
+
+  Widget tool(IconData i, VoidCallback f) => InkWell(onTap: f, borderRadius: BorderRadius.circular(12), child: Container(
+        width: 44, height: 40, decoration: BoxDecoration(color: kCard.withOpacity(0.85), borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)), child: Icon(i, color: kLav, size: 22)));
+
   Widget bubble(Msg m, int i) {
     final me = m.role == 'user';
     final isLast = i == msgs.length - 1;
@@ -250,22 +286,31 @@ class _CS extends State<ChatScreen> {
       child: Align(
         alignment: me ? Alignment.centerRight : Alignment.centerLeft,
         child: Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: Row(mainAxisSize: MainAxisSize.min, children: me
+              ? [Text(myName, style: const TextStyle(color: kLav, fontWeight: FontWeight.w800, fontSize: 13)), const SizedBox(width: 8), avatarFor(true)]
+              : [avatarFor(false), const SizedBox(width: 8), Text(ch.name, style: const TextStyle(color: kLav, fontWeight: FontWeight.w800, fontSize: 13))])),
           Container(
-            margin: const EdgeInsets.symmetric(vertical: 4), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.86),
             decoration: BoxDecoration(
-              color: me ? null : const Color(0xFF241730),
-              gradient: me ? const LinearGradient(colors: [Color(0xFFFF2D75), Color(0xFF8E2DE2)]) : null,
-              borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20),
-                  bottomLeft: Radius.circular(me ? 20 : 4), bottomRight: Radius.circular(me ? 4 : 20))),
+              color: me ? const Color(0xD92B49B8) : const Color(0xD94B2A86),
+              borderRadius: BorderRadius.only(topLeft: const Radius.circular(18), topRight: const Radius.circular(18),
+                  bottomLeft: Radius.circular(me ? 18 : 4), bottomRight: Radius.circular(me ? 4 : 18))),
             child: (!me && m.fresh && isLast)
                 ? TypeText(m.text, onTick: () { if (sc.hasClients) sc.jumpTo(sc.position.maxScrollExtent); })
-                : SelectableText(m.text, style: const TextStyle(height: 1.35)),
+                : SelectableText.rich(TextSpan(style: const TextStyle(height: 1.4, fontSize: 15.5), children: richSpans(m.text, me ? const Color(0xFFC9D6FF) : const Color(0xFFD7C8FF)))),
           ),
-          if (!me && !busy) Row(mainAxisSize: MainAxisSize.min, children: [
-            InkWell(onTap: () => speak(m.text), child: const Padding(padding: EdgeInsets.fromLTRB(6, 0, 10, 6), child: Text('🔊', style: TextStyle(fontSize: 14)))),
-            if (isLast && !m.local) InkWell(onTap: regen, child: const Padding(padding: EdgeInsets.fromLTRB(2, 0, 6, 6), child: Text('🔄 Regenerate (1 🪙)', style: TextStyle(fontSize: 12, color: Colors.white54)))),
-          ]),
+          if (!me && !busy) Padding(padding: const EdgeInsets.only(top: 4), child: Row(mainAxisSize: MainAxisSize.min, children: [
+            InkWell(onTap: () => speak(m.text), child: const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.volume_up_outlined, size: 20, color: kLav))),
+            if (isLast && !m.local) ...[
+              InkWell(onTap: regen, child: const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.sync, size: 20, color: kLav))),
+              for (int s = 1; s <= 5; s++) InkWell(onTap: () { setState(() => stars[i] = s); Log.e('rate_$s'); },
+                  child: Icon((stars[i] ?? 0) >= s ? Icons.star : Icons.star_border, size: 24, color: kViolet)),
+              const SizedBox(width: 8),
+              InkWell(onTap: feedbackDialog, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: const Color(0x3329D3FF), borderRadius: BorderRadius.circular(6)),
+                  child: const Text('Feedback', style: TextStyle(color: Color(0xFF6FE3FF), fontWeight: FontWeight.w800, fontSize: 12)))),
+            ],
+          ])),
         ]),
       ),
     );
@@ -274,19 +319,22 @@ class _CS extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          backgroundColor: const Color(0xFF120A1A),
+          backgroundColor: kNav.withOpacity(0.94),
           titleSpacing: 0,
           title: Row(children: [
-            CircleAvatar(radius: 18, backgroundColor: ch.c, child: ClipOval(child: SizedBox(width: 36, height: 36, child: CharImg(ch)))),
-            const SizedBox(width: 10),
+            IconButton(icon: const Icon(Icons.menu_book_outlined, color: kPink), tooltip: 'Memory', onPressed: editPins),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(ch.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-              Text(ch.nsfw ? '💗 Lv $level ${loveTitle(level)}  ·  ${heatIcons[heat]}' : '💗 Lv $level ${loveTitle(level)}', style: const TextStyle(fontSize: 11, color: Color(0xFFFF2D75))),
+              Text(ch.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              Text(ch.nsfw ? '💗 Lv $level ${loveTitle(level)} · ${heatIcons[heat]}' : '💗 Lv $level ${loveTitle(level)}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: kPink)),
             ])),
           ]),
           actions: [
-            Center(child: Text('🪙 $coins', style: const TextStyle(fontWeight: FontWeight.bold))),
+            Container(margin: const EdgeInsets.only(right: 6), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(12)),
+                child: Text('🪙 $coins', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+            GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CharPage(ch: ch))),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: CircleAvatar(radius: 16, backgroundColor: ch.c, child: ClipOval(child: SizedBox(width: 32, height: 32, child: CharImg(ch)))))),
             PopupMenuButton<String>(
+              icon: const Icon(Icons.settings_outlined, color: kPink), color: kCard2,
               onSelected: (v) {
                 if (v == 'reset') reset();
                 if (v == 'scene') pickScene();
@@ -302,39 +350,50 @@ class _CS extends State<ChatScreen> {
                 const PopupMenuItem(value: 'report', child: Text('Report character')),
               ]),
           ],
-          bottom: PreferredSize(preferredSize: const Size.fromHeight(4), child: LinearProgressIndicator(value: (xp % 15) / 15, minHeight: 4, color: const Color(0xFFFF2D75), backgroundColor: Colors.white10)),
+          bottom: PreferredSize(preferredSize: const Size.fromHeight(3), child: LinearProgressIndicator(value: (xp % 15) / 15, minHeight: 3, color: kPink, backgroundColor: Colors.white10)),
         ),
         body: Stack(children: [
-          Positioned.fill(child: Opacity(opacity: 0.10, child: CharImg(ch))),
+          Positioned.fill(child: Stack(fit: StackFit.expand, children: [
+            ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 6, sigmaY: 6), child: CharImg(ch)),
+            Container(color: const Color(0xA6060521)),
+          ])),
           Column(children: [
             Expanded(child: loading ? const Center(child: CircularProgressIndicator()) : ListView.builder(
-              controller: sc, padding: const EdgeInsets.all(12), itemCount: msgs.length + (busy ? 1 : 0),
+              controller: sc, padding: const EdgeInsets.fromLTRB(12, 4, 12, 8), itemCount: msgs.length + (busy ? 1 : 0),
               itemBuilder: (c, i) => i == msgs.length
                   ? const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(10), child: Dots()))
                   : bubble(msgs[i], i),
             )),
-            if (!busy && !loading) SizedBox(height: 44, child: AnimatedSwitcher(
+            if (!busy && !loading) SizedBox(height: 42, child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 300),
               child: ListView(key: ValueKey(sugg.join('|')), scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
-                for (final q in (sugg.isEmpty ? defaults : sugg)) Padding(padding: const EdgeInsets.only(right: 8, top: 4, bottom: 4),
-                    child: ActionChip(backgroundColor: const Color(0xFF2A1638), side: const BorderSide(color: Color(0x66FF2D75)),
+                for (final q in (sugg.isEmpty ? defaults : sugg)) Padding(padding: const EdgeInsets.only(right: 8, top: 3, bottom: 3),
+                    child: ActionChip(backgroundColor: kCard2.withOpacity(0.9), side: const BorderSide(color: kBorder),
                         label: Text(q, style: const TextStyle(fontSize: 13)), onPressed: () { HapticFeedback.selectionClick(); send(q); })),
               ]))),
+            Padding(padding: const EdgeInsets.fromLTRB(12, 2, 12, 6), child: Row(children: [
+              tool(Icons.theater_comedy_outlined, () => showPersonaEditor(context, UserStore.data.value ?? {})),
+              const SizedBox(width: 8),
+              tool(Icons.collections_outlined, () => Navigator.push(context, MaterialPageRoute(builder: (_) => CharPage(ch: ch)))),
+              const Spacer(),
+              InkWell(onTap: helpReply, borderRadius: BorderRadius.circular(12), child: Container(height: 40, padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(color: const Color(0x3329D3FF), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF29D3FF))),
+                  child: const Row(children: [Icon(Icons.lightbulb_outline, size: 20, color: Color(0xFF6FE3FF)), SizedBox(width: 6), Text('Help Me Reply', style: TextStyle(color: Color(0xFF6FE3FF), fontWeight: FontWeight.w800))]))),
+            ])),
             SafeArea(child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 6, 10, 8),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
               child: Row(children: [
-                IconButton(onPressed: busy ? null : giftSheet, icon: const Text('🎁', style: TextStyle(fontSize: 22))),
                 Expanded(child: TextField(controller: ctl, minLines: 1, maxLines: 4, textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(hintText: 'Message ${ch.name}…', filled: true, fillColor: const Color(0xFF1C1126),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
-                const SizedBox(width: 8),
-                Container(decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFFF2D75), Color(0xFF8E2DE2)])),
-                    child: IconButton(onPressed: busy ? null : () => send(), icon: const Icon(Icons.send, color: Colors.white))),
+                    decoration: InputDecoration(hintText: 'Enter to send text.', hintStyle: const TextStyle(color: kLav), filled: true, fillColor: kBg.withOpacity(0.85),
+                        prefixIcon: IconButton(onPressed: busy ? null : giftSheet, icon: const Text('🎁', style: TextStyle(fontSize: 20))),
+                        suffixIcon: IconButton(onPressed: busy ? null : () => send(), icon: const Icon(Icons.send_rounded, color: kPink)),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: kBorder, width: 1.5)),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: kPink, width: 1.5))))),
               ]),
             )),
           ]),
           if (burst) Positioned.fill(child: IgnorePointer(child: Stack(children: [
-            Center(child: Text('💗 ${loveTitle(level)}!', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, shadows: [Shadow(blurRadius: 16, color: Color(0xFFFF2D75))]))),
+            Center(child: Text('💗 ${loveTitle(level)}!', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, shadows: [Shadow(blurRadius: 16, color: kPink)]))),
             for (int i = 0; i < 14; i++) TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: 1), duration: Duration(milliseconds: 1400 + i * 60),
               builder: (c, v, _) => Align(alignment: Alignment(-0.9 + (i * 0.13) % 1.8, 1.0 - v * 2.0),
@@ -343,6 +402,19 @@ class _CS extends State<ChatScreen> {
           ]))),
         ]),
       );
+}
+
+/// *action text* is shown in italics and a softer colour, "dialogue" stays normal.
+List<InlineSpan> richSpans(String t, Color act) {
+  final out = <InlineSpan>[];
+  int i = 0;
+  for (final m in RegExp(r'\*([^*]+)\*').allMatches(t)) {
+    if (m.start > i) out.add(TextSpan(text: t.substring(i, m.start)));
+    out.add(TextSpan(text: m.group(1), style: TextStyle(fontStyle: FontStyle.italic, color: act)));
+    i = m.end;
+  }
+  if (i < t.length) out.add(TextSpan(text: t.substring(i)));
+  return out;
 }
 
 class Dots extends StatefulWidget {
@@ -356,7 +428,7 @@ class _DotsS extends State<Dots> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(color: const Color(0xFF241730), borderRadius: BorderRadius.circular(18)),
+        decoration: BoxDecoration(color: const Color(0xFF1B1840), borderRadius: BorderRadius.circular(18)),
         child: AnimatedBuilder(animation: c, builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
           for (int i = 0; i < 3; i++) Padding(padding: const EdgeInsets.symmetric(horizontal: 2),
               child: Opacity(opacity: 0.3 + 0.7 * ((math.sin(c.value * 2 * math.pi - i * 0.9) + 1) / 2), child: const CircleAvatar(radius: 4, backgroundColor: Colors.white70))),
@@ -383,5 +455,5 @@ class _TypeTextS extends State<TypeText> {
     });
   }
   @override void dispose() { t?.cancel(); super.dispose(); }
-  @override Widget build(BuildContext context) => Text(widget.text.substring(0, n), style: const TextStyle(height: 1.35));
+  @override Widget build(BuildContext context) => Text.rich(TextSpan(style: const TextStyle(height: 1.4, fontSize: 15.5), children: richSpans(widget.text.substring(0, n), const Color(0xFFD7C8FF))));
 }

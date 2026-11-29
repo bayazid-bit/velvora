@@ -1,11 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'config.dart';
+import 'daily.dart';
+import 'me_screens.dart';
+import 'quests.dart';
 import 'store.dart';
+import 'theme.dart';
 import 'util.dart';
+
+Future<void> showPersonaEditor(BuildContext context, Map<String, dynamic> d) async {
+  final n = TextEditingController(text: (d['pname'] ?? '').toString()), a = TextEditingController(text: (d['pdesc'] ?? '').toString());
+  final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+    title: const Text('Your persona'),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('Characters will call you by this name and know this about you.', style: TextStyle(fontSize: 13)),
+      TextField(controller: n, maxLength: 40, decoration: const InputDecoration(labelText: 'Your name')),
+      TextField(controller: a, maxLength: 300, maxLines: 3, decoration: const InputDecoration(labelText: 'About you (age 18+, looks, likes…)')),
+    ]),
+    actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save'))]));
+  if (ok == true) {
+    try { await fs.collection('users').doc(uid).update({'pname': n.text.trim(), 'pdesc': a.text.trim()}); } catch (_) {}
+  }
+}
 
 class Profile extends StatefulWidget {
   const Profile({super.key});
@@ -14,31 +34,17 @@ class Profile extends StatefulWidget {
 
 class _ProfileS extends State<Profile> {
   String lang = 'English';
+  int myChars = 0;
   static const langs = ['English', 'Banglish', 'বাংলা (Bangla)', 'हिन्दी (Hindi)', 'Español', 'Français', 'العربية (Arabic)', 'Português', 'Bahasa Indonesia'];
 
   @override
   void initState() {
     super.initState();
     SharedPreferences.getInstance().then((p) { if (mounted) setState(() => lang = p.getString('lang') ?? 'English'); });
+    fs.collection('characters').where('owner', isEqualTo: uid).count().get().then((r) { if (mounted) setState(() => myChars = r.count ?? 0); }).catchError((_) {});
   }
 
-  Future<void> daily(Map<String, dynamic> d) async {
-    final last = (d['lastDaily'] as Timestamp?)?.toDate();
-    int streak = ((d['streak'] ?? 0) as num).toInt();
-    if (last != null) {
-      final h = DateTime.now().difference(last).inHours;
-      if (h < 20) { snack(context, 'Come back in about ${20 - h}h for your next bonus'); return; }
-      streak = h <= 48 ? streak + 1 : 1;
-    } else { streak = 1; }
-    final bonus = 5 + (streak - 1).clamp(0, 5).toInt();
-    try {
-      await fs.collection('users').doc(uid).update({'coins': FieldValue.increment(bonus), 'lastDaily': FieldValue.serverTimestamp(), 'streak': streak});
-      Log.e('daily', {'streak': streak});
-      if (mounted) snack(context, '🔥 Day $streak streak! +$bonus coins');
-    } catch (_) { if (mounted) snack(context, 'Try again in a bit'); }
-  }
-
-  Future<void> claim() async {
+  Future<void> claimRefs() async {
     int ok = 0, total = 0;
     try {
       final q = await fs.collection('referrals').where('referrer', isEqualTo: uid).get();
@@ -59,20 +65,30 @@ class _ProfileS extends State<Profile> {
     if (mounted) snack(context, ok > 0 ? '+${ok * 20} coins from $ok friend(s)! 🎉' : '$total joined. Rewards unlock after a friend sends 5 messages.');
   }
 
-  Future<void> editPersona(Map<String, dynamic> d) async {
-    final n = TextEditingController(text: (d['pname'] ?? '').toString()), a = TextEditingController(text: (d['pdesc'] ?? '').toString());
-    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
-      title: const Text('Your persona'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('Characters will call you by this name and know this about you.', style: TextStyle(fontSize: 13)),
-        TextField(controller: n, maxLength: 40, decoration: const InputDecoration(labelText: 'Your name')),
-        TextField(controller: a, maxLength: 300, maxLines: 3, decoration: const InputDecoration(labelText: 'About you (age 18+, looks, likes…)')),
-      ]),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save'))]));
-    if (ok == true) {
-      try { await fs.collection('users').doc(uid).update({'pname': n.text.trim(), 'pdesc': a.text.trim()}); } catch (_) {}
-    }
-  }
+  void inviteSheet(Map<String, dynamic> d) => showModalBottomSheet(context: context, backgroundColor: kCard, builder: (_) => SafeArea(child: Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Invite friends, earn 20 🪙 each', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+        const SizedBox(height: 6),
+        const Text('A referral counts once your friend signs up with a Google account and sends 5 messages. Unlimited!', textAlign: TextAlign.center, style: TextStyle(color: kLav)),
+        const SizedBox(height: 14),
+        SelectableText('${d['ref'] ?? ''}', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: 3)),
+        const SizedBox(height: 14),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          FilledButton.icon(onPressed: () { Log.e('share'); Share.share('Meet your AI companions on $appName 💋 Download: $siteUrl  Use my code ${d['ref']} for a bonus!'); }, icon: const Icon(Icons.share), label: const Text('Share')),
+          const SizedBox(width: 10),
+          OutlinedButton(onPressed: () { Navigator.pop(context); claimRefs(); }, child: const Text('Claim rewards')),
+        ]),
+      ]))));
+
+  void settingsSheet() => showModalBottomSheet(context: context, backgroundColor: kCard, builder: (_) => StatefulBuilder(builder: (c, set) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.language), title: const Text('Chat language'), trailing: DropdownButton<String>(
+          value: langs.contains(lang) ? lang : 'English', underline: const SizedBox(), dropdownColor: kCard2,
+          items: [for (final l in langs) DropdownMenuItem(value: l, child: Text(l))],
+          onChanged: (v) async { if (v == null) return; set(() => lang = v); setState(() {}); (await SharedPreferences.getInstance()).setString('lang', v); })),
+        ListTile(leading: const Icon(Icons.privacy_tip_outlined), title: const Text('Privacy Policy'), onTap: () => openUrl('$siteUrl/privacy')),
+        ListTile(leading: const Icon(Icons.description_outlined), title: const Text('Terms'), onTap: () => openUrl('$siteUrl/terms')),
+        ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete all my chats'), onTap: () { Navigator.pop(context); wipe(); }),
+        ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: () { Navigator.pop(context); FirebaseAuth.instance.signOut(); }),
+      ]))));
 
   Future<void> wipe() async {
     final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
@@ -89,78 +105,106 @@ class _ProfileS extends State<Profile> {
     } catch (e) { if (mounted) snack(context, 'Failed: $e'); }
   }
 
-  Widget badge(String e, String t, bool on) => Opacity(opacity: on ? 1 : 0.35, child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(color: on ? const Color(0x33FF2D75) : Colors.white10, borderRadius: BorderRadius.circular(20), border: on ? Border.all(color: const Color(0xFFFF2D75)) : null),
-        child: Text('$e $t', style: const TextStyle(fontSize: 12))));
+  List<List<Object>> achievements(Map<String, dynamic> d) {
+    final msgs = ((d['msgCount'] ?? 0) as num).toInt(), streak = ((d['streak'] ?? 0) as num).toInt(), coins = ((d['coins'] ?? 0) as num).toInt();
+    return [
+      ['💬', 'First words', msgs >= 1], ['🗣', 'Chatterbox · 50 msgs', msgs >= 50], ['💞', 'Devoted · 300 msgs', msgs >= 300],
+      ['🔥', '3-day streak', streak >= 3], ['🏆', '7-day streak', streak >= 7], ['👑', '30-day streak', streak >= 30], ['🪙', 'Collector · 100 coins', coins >= 100],
+    ];
+  }
+
+  void pickBadge(Map<String, dynamic> d) => showModalBottomSheet(context: context, backgroundColor: kCard, builder: (_) => SafeArea(child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Pick a badge', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [for (final a in achievements(d)) Opacity(opacity: a[2] == true ? 1 : 0.35, child: GestureDetector(
+          onTap: a[2] == true ? () async { Navigator.pop(context); try { await fs.collection('users').doc(uid).update({'badge': a[0]}); } catch (_) {} } : null,
+          child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: kCard2, borderRadius: BorderRadius.circular(20), border: Border.all(color: a[2] == true ? kPink : kBorder)),
+            child: Text('${a[0]} ${a[1]}'))))]),
+        const SizedBox(height: 8),
+        const Text('Greyed-out badges are still locked. Keep chatting and keep your streak!', style: TextStyle(color: kLav, fontSize: 12)),
+      ]))));
+
+  Widget stat(String label, Object v) => Expanded(child: Column(children: [
+        Text('$v', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), Text(label, style: const TextStyle(fontSize: 12, color: kLav))]));
+
+  Widget quick(IconData i, String t, VoidCallback f, {bool dot = false}) => Expanded(child: InkWell(onTap: f, child: Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Column(children: [
+        Stack(clipBehavior: Clip.none, children: [Icon(i, color: kLav, size: 28), if (dot) Positioned(top: -2, right: -4, child: Container(width: 9, height: 9, decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle)))]),
+        const SizedBox(height: 6), Text(t, style: const TextStyle(color: kLav, fontWeight: FontWeight.w700, fontSize: 13))]))));
+
+  Widget row(IconData i, String t, VoidCallback f, {String? n}) => ListTile(leading: Icon(i, color: kLav), title: Text(t, style: const TextStyle(color: kLav, fontWeight: FontWeight.w700)),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [if (n != null) Text(n, style: const TextStyle(color: kLav)), const Icon(Icons.chevron_right, color: kLav)]), onTap: f);
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<Map<String, dynamic>?>(
         valueListenable: UserStore.data,
         builder: (c, d, _) {
           if (d == null) return const Center(child: CircularProgressIndicator());
-          final code = d['ref'] ?? '';
           final photo = FirebaseAuth.instance.currentUser?.photoURL;
           final msgs = ((d['msgCount'] ?? 0) as num).toInt(), streak = ((d['streak'] ?? 0) as num).toInt(), coins = ((d['coins'] ?? 0) as num).toInt();
-          return ListView(padding: const EdgeInsets.all(16), children: [
+          final name = (d['pname'] ?? '').toString().isNotEmpty ? d['pname'] : (d['name'] ?? 'You');
+          return SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 24), children: [
             Row(children: [
-              CircleAvatar(radius: 30, backgroundImage: photo != null ? NetworkImage(photo) : null, child: photo == null ? const Icon(Icons.person) : null),
-              const SizedBox(width: 14),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text((d['pname'] ?? '').toString().isNotEmpty ? d['pname'] : (d['name'] ?? 'You'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                Text(d['email'] ?? '', style: const TextStyle(color: Colors.white54, fontSize: 12)),
-              ])),
-              IconButton(icon: const Icon(Icons.edit), onPressed: () => editPersona(d)),
+              gradText('Profile', 30), const Spacer(),
+              IconButton.filledTonal(style: IconButton.styleFrom(backgroundColor: kCard2), icon: const Icon(Icons.edit_outlined, size: 20), onPressed: () => showPersonaEditor(context, d)),
+              IconButton.filledTonal(style: IconButton.styleFrom(backgroundColor: kCard2), icon: const Icon(Icons.settings_outlined, size: 20), onPressed: settingsSheet),
             ]),
-            const SizedBox(height: 16),
-            Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(borderRadius: BorderRadius.circular(24),
-                gradient: const LinearGradient(colors: [Color(0xFFFF2D75), Color(0xFF8E2DE2)]), boxShadow: const [BoxShadow(color: Color(0x55FF2D75), blurRadius: 20)]),
+            const SizedBox(height: 12),
+            ClipRRect(borderRadius: BorderRadius.circular(18), child: Container(
+              decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1760), kCard])),
               child: Column(children: [
-                Text('🪙 $coins', style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900)),
-                Text('1 coin = 1 message   ·   🔥 streak $streak'),
-                const SizedBox(height: 12),
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  FilledButton.tonal(onPressed: () => daily(d), child: const Text('🎁 Daily bonus')),
-                  const SizedBox(width: 10),
-                  FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.black), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen())), child: const Text('Get coins')),
-                ]),
-              ])),
-            const SizedBox(height: 16),
-            const Text('Achievements', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              badge('💬', 'First words', msgs >= 1), badge('🗣', 'Chatterbox · 50', msgs >= 50), badge('💞', 'Devoted · 300', msgs >= 300),
-              badge('🔥', '3-day streak', streak >= 3), badge('🏆', '7-day streak', streak >= 7), badge('👑', '30-day streak', streak >= 30), badge('🪙', 'Collector · 100', coins >= 100),
+                Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 12), child: Row(children: [
+                  Container(padding: const EdgeInsets.all(3), decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [kPink, Color(0xFF29D3FF)]), boxShadow: [BoxShadow(color: Color(0x88FF3FA4), blurRadius: 18)]),
+                    child: CircleAvatar(radius: 38, backgroundColor: kCard2, backgroundImage: photo != null ? NetworkImage(photo) : null, child: photo == null ? const Icon(Icons.person, size: 36) : null)),
+                  const SizedBox(width: 16),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${d['badge'] ?? ''} $name'.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    GestureDetector(onTap: () => pickBadge(d), child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: Colors.black38, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
+                      child: const Row(mainAxisSize: MainAxisSize.min, children: [Text('🏅 Pick a Badge', style: TextStyle(color: kLav, fontWeight: FontWeight.w700)), Icon(Icons.chevron_right, size: 18, color: kLav)]))),
+                    const SizedBox(height: 8),
+                    GestureDetector(onTap: () { Clipboard.setData(ClipboardData(text: '${d['ref']}')); snack(context, 'ID copied'); },
+                      child: Text('ID: ${d['ref']}  ⧉', style: const TextStyle(color: kLav, fontSize: 13))),
+                  ])),
+                ])),
+                Container(color: Colors.black26, padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [stat('Messages', msgs), stat('Streak', streak), stat('Characters', myChars)])),
+                InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen())),
+                  child: Container(color: const Color(0xFF3B1470), padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), child: Row(children: [
+                    const Text('Free Plan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: kLav)), const Spacer(),
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xFF5A2A9A), borderRadius: BorderRadius.circular(8)), child: Text('🪙 $coins', style: const TextStyle(fontWeight: FontWeight.w800))),
+                    const SizedBox(width: 10), const Text('Details', style: TextStyle(color: kLav)), const Icon(Icons.chevron_right, color: kLav, size: 20)]))),
+              ]))),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: _big(Icons.card_giftcard, 'Invite & Earn', () => inviteSheet(d))),
+              const SizedBox(width: 12),
+              Expanded(child: _big(Icons.storefront_outlined, 'Store', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen())), tag: 'NEW')),
             ]),
-            const SizedBox(height: 16),
-            Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Invite friends, earn 20 🪙 each', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              const SizedBox(height: 6),
-              const Text('A referral counts once your friend signs up with a Google account and sends 5 messages. Unlimited!', style: TextStyle(color: Colors.white70)),
-              const SizedBox(height: 10),
-              SelectableText('Your code: $code', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 2)),
-              const SizedBox(height: 10),
-              Row(children: [
-                FilledButton.icon(onPressed: () { Log.e('share'); Share.share('Meet your AI companions on $appName 💋 Download: $siteUrl  Use my code $code for a bonus!'); },
-                    icon: const Icon(Icons.share), label: const Text('Share')),
-                const SizedBox(width: 8),
-                OutlinedButton(onPressed: claim, child: const Text('Claim rewards')),
-              ]),
-            ]))),
-            ListTile(
-              leading: const Icon(Icons.language), title: const Text('Chat language'),
-              trailing: DropdownButton<String>(
-                value: langs.contains(lang) ? lang : 'English', underline: const SizedBox(),
-                items: [for (final l in langs) DropdownMenuItem(value: l, child: Text(l))],
-                onChanged: (v) async { if (v == null) return; setState(() => lang = v); (await SharedPreferences.getInstance()).setString('lang', v); },
-              )),
-            ListTile(leading: const Icon(Icons.privacy_tip_outlined), title: const Text('Privacy Policy'), onTap: () => openUrl('$siteUrl/privacy')),
-            ListTile(leading: const Icon(Icons.description_outlined), title: const Text('Terms'), onTap: () => openUrl('$siteUrl/terms')),
-            ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete all my chats'), onTap: wipe),
-            ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: () => FirebaseAuth.instance.signOut()),
-          ]);
+            const SizedBox(height: 12),
+            Container(decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(16)), child: Row(children: [
+              quick(Icons.today_outlined, 'Daily', () => claimDaily(context, d), dot: dailyReady(d)),
+              quick(Icons.emoji_events_outlined, 'Quests', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const Scaffold(body: QuestsScreen()))), dot: questReady(d)),
+              quick(Icons.folder_special_outlined, 'Favorites', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FavoritesScreen()))),
+              quick(Icons.language, 'Language', settingsSheet),
+            ])),
+            const SizedBox(height: 12),
+            Container(decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(16)), child: Column(children: [
+              row(Icons.face_retouching_natural, 'My Characters', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyCharsScreen())), n: '$myChars'),
+              const Divider(height: 1, color: Colors.white10),
+              row(Icons.menu_book_outlined, 'My Memories', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MemoriesScreen()))),
+              const Divider(height: 1, color: Colors.white10),
+              row(Icons.photo_library_outlined, 'My Photos', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyPhotosScreen()))),
+              const Divider(height: 1, color: Colors.white10),
+              row(Icons.military_tech_outlined, 'Achievements', () => pickBadge(d)),
+            ])),
+          ]));
         },
       );
+
+  Widget _big(IconData i, String t, VoidCallback f, {String? tag}) => Stack(clipBehavior: Clip.none, children: [
+        InkWell(onTap: f, borderRadius: BorderRadius.circular(16), child: Container(height: 62, decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorder.withOpacity(0.4))),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(i, color: kLav), const SizedBox(width: 10), Text(t, style: const TextStyle(color: kLav, fontWeight: FontWeight.w800, fontSize: 16))]))),
+        if (tag != null) Positioned(top: -6, right: 0, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(4)), child: Text(tag, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900)))),
+      ]);
 }
 
 class StoreScreen extends StatelessWidget {

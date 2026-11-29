@@ -11,6 +11,7 @@ import 'charpage.dart';
 import 'config.dart';
 import 'create.dart';
 import 'profile.dart';
+import 'store.dart';
 import 'updater.dart';
 import 'util.dart';
 
@@ -74,7 +75,7 @@ class _LS extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => checkUpdate(context));
+    WidgetsBinding.instance.addPostFrameCallback((_) { UserStore.stop(); checkUpdate(context); });
   }
 
   Future<void> go() async {
@@ -155,19 +156,20 @@ class _BootS extends State<Boot> {
               TextButton(onPressed: () => FirebaseAuth.instance.signOut(), child: const Text('Sign out & retry')),
             ])));
           }
-          return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-            stream: fs.collection('users').doc(uid).snapshots(),
-            builder: (c, u) {
-              if (u.data?.data()?['banned'] == true) {
+          UserStore.start();
+          return ValueListenableBuilder<Map<String, dynamic>?>(
+            valueListenable: UserStore.data,
+            builder: (c, u, _) {
+              if (u?['banned'] == true) {
                 return Scaffold(body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const Text('This account has been suspended.'),
                   TextButton(onPressed: () => FirebaseAuth.instance.signOut(), child: const Text('Sign out')),
                 ])));
               }
-              return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                stream: fs.collection('config').doc('app').snapshots(),
+              return FutureBuilder<Map<String, dynamic>>(
+                future: appCfg(),
                 builder: (c, a) {
-                  if (a.data?.data()?['maintenance'] == true) {
+                  if (a.data?['maintenance'] == true) {
                     return const Scaffold(body: Center(child: Padding(padding: EdgeInsets.all(30), child: Text('🛠 Velvora is getting even hotter.\nBe right back!', textAlign: TextAlign.center, style: TextStyle(fontSize: 18)))));
                   }
                   return const Home();
@@ -222,16 +224,18 @@ class Discover extends StatefulWidget {
 
 class _DS extends State<Discover> {
   String tag = 'All', query = '';
+  late Future<List<Char>> _f = publicChars();
+  late Future<Map<String, dynamic>> _c = appCfg();
   static const tags = ['All', '❤ Favorites', '🔥 Spicy', 'Friendly', 'Flirty', 'Romantic', 'Shy', 'Fantasy', 'Roleplay', 'Anime', 'Gamer', 'Mentor'];
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: fs.collection('characters').where('public', isEqualTo: true).limit(150).snapshots(),
+  Widget build(BuildContext context) => FutureBuilder<List<Char>>(
+        future: _f,
         builder: (c, s) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: fs.collection('users').doc(uid).collection('favs').snapshots(),
           builder: (c, f) {
             final favs = <String>{...?f.data?.docs.map((d) => d.id)};
-            final all = <Char>[...builtIns, ...?s.data?.docs.map((d) => Char.fromMap(d.id, d.data()))];
+            final all = <Char>[...builtIns, ...?s.data];
             bool ok(Char x) {
               if (query.isNotEmpty && !'${x.name} ${x.tagline} ${x.tags.join(' ')}'.toLowerCase().contains(query)) return false;
               switch (tag) {
@@ -244,19 +248,19 @@ class _DS extends State<Discover> {
             }
             final list = all.where(ok).toList();
             final feat = all.where((x) => x.featured || ['b_sera', 'b_valen', 'b_nyx', 'b_dante'].contains(x.id)).take(6).toList();
-            return CustomScrollView(slivers: [
+            return RefreshIndicator(onRefresh: () async { _f = publicChars(force: true); await _f; if (mounted) setState(() {}); }, child: CustomScrollView(slivers: [
               SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 6), child: Row(children: [
                 gradText(appName, 30), const Spacer(),
-                StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                  stream: fs.collection('users').doc(uid).snapshots(),
-                  builder: (c, u) => Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                ValueListenableBuilder<Map<String, dynamic>?>(
+                  valueListenable: UserStore.data,
+                  builder: (c, u, _) => Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(20)),
-                      child: Text('🪙 ${u.data?.data()?['coins'] ?? '…'}', style: const TextStyle(fontWeight: FontWeight.w800)))),
+                      child: Text('🪙 ${u?['coins'] ?? '…'}', style: const TextStyle(fontWeight: FontWeight.w800)))),
               ]))),
-              SliverToBoxAdapter(child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                stream: fs.collection('config').doc('app').snapshots(),
+              SliverToBoxAdapter(child: FutureBuilder<Map<String, dynamic>>(
+                future: _c,
                 builder: (c, a) {
-                  final t = (a.data?.data()?['announce'] ?? '').toString();
+                  final t = (a.data?['announce'] ?? '').toString();
                   if (t.isEmpty) return const SizedBox();
                   return Container(margin: const EdgeInsets.fromLTRB(16, 4, 16, 4), padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), gradient: const LinearGradient(colors: [Color(0x55FF2D75), Color(0x558E2DE2)])),
@@ -293,7 +297,7 @@ class _DS extends State<Discover> {
                 itemCount: list.length,
                 itemBuilder: (c, i) => card(list[i], favs.contains(list[i].id), i),
               )),
-            ]);
+            ]));
           },
         ),
       );

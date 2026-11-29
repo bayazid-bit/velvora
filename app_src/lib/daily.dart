@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'store.dart';
 import 'util.dart';
 
 class DailyBanner extends StatelessWidget {
@@ -9,7 +10,7 @@ class DailyBanner extends StatelessWidget {
     final last = (d['lastDaily'] as Timestamp?)?.toDate();
     int streak = ((d['streak'] ?? 0) as num).toInt();
     streak = (last != null && DateTime.now().difference(last).inHours <= 48) ? streak + 1 : 1;
-    final bonus = 5 + (streak - 1).clamp(0, 5);
+    final bonus = 5 + (streak - 1).clamp(0, 5).toInt();
     try {
       await fs.collection('users').doc(uid).update({'coins': FieldValue.increment(bonus), 'lastDaily': FieldValue.serverTimestamp(), 'streak': streak});
       Log.e('daily', {'streak': streak});
@@ -18,10 +19,9 @@ class DailyBanner extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: fs.collection('users').doc(uid).snapshots(),
-        builder: (c, s) {
-          final d = s.data?.data();
+  Widget build(BuildContext context) => ValueListenableBuilder<Map<String, dynamic>?>(
+        valueListenable: UserStore.data,
+        builder: (c, d, _) {
           if (d == null) return const SizedBox();
           final last = (d['lastDaily'] as Timestamp?)?.toDate();
           if (last != null && DateTime.now().difference(last).inHours < 20) return const SizedBox();

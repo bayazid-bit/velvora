@@ -15,14 +15,19 @@ Future<void> openUrl(String u) async {
   await launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
 }
 
+/// Every event goes to Firebase Analytics (free, unlimited).
+/// Only business-critical events are also written to Firestore (saves the 20k writes/day quota).
 class Log {
+  static const _keep = {'signup', 'order', 'report', 'unlock', 'create_char', 'share', 'claim_ref', 'daily', 'gift'};
   static void e(String type, [Map<String, dynamic>? d]) {
     () async {
       try {
         final u = FirebaseAuth.instance.currentUser;
         if (u == null) return;
-        await fs.collection('events').add({'uid': u.uid, 'type': type, 'data': d ?? {}, 't': FieldValue.serverTimestamp()});
         await FirebaseAnalytics.instance.logEvent(name: type.replaceAll(RegExp('[^a-zA-Z0-9_]'), '_'));
+        if (_keep.contains(type)) {
+          await fs.collection('events').add({'uid': u.uid, 'type': type, 'data': d ?? {}, 't': FieldValue.serverTimestamp()});
+        }
       } catch (_) {}
     }();
   }
@@ -33,7 +38,10 @@ Future<void> ensureUser() async {
   final ref = fs.collection('users').doc(u.uid);
   final s = await ref.get();
   if (s.exists) {
-    await ref.update({'lastSeen': FieldValue.serverTimestamp()});
+    final ls = (s.data()?['lastSeen'] as Timestamp?)?.toDate();
+    if (ls == null || DateTime.now().difference(ls).inHours >= 6) {
+      await ref.update({'lastSeen': FieldValue.serverTimestamp()});
+    }
     return;
   }
   final code = u.uid.substring(0, 8).toUpperCase();

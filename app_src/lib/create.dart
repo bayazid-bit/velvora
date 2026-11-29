@@ -2,6 +2,11 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'config.dart';
+import 'store.dart';
 import 'util.dart';
 
 class CreateScreen extends StatefulWidget {
@@ -14,7 +19,8 @@ class _CrS extends State<CreateScreen> {
       greet = TextEditingController(), age = TextEditingController(text: '24'), look = TextEditingController(text: 'long dark hair, green eyes, red dress');
   String gender = 'woman', style = 'realistic', emoji = '💋';
   int color = 0xFFE91E63, seed = Random().nextInt(99999);
-  bool nsfw = false, pub = true, busy = false, preview = false;
+  bool nsfw = false, pub = true, busy = false, preview = false, writing = false;
+  final idea = TextEditingController();
   final tags = <String>{};
   static const emojis = ['💋', '🌙', '🔥', '🦊', '🐱', '😈', '👑', '🌸', '🎮', '🧠', '💫', '🍷'];
   static const colors = [0xFFE91E63, 0xFF9C27B0, 0xFF3F51B5, 0xFF009688, 0xFFFF5722, 0xFF795548];
@@ -44,12 +50,35 @@ class _CrS extends State<CreateScreen> {
         'img': preview ? imgUrl : '', 'owner': uid, 'ownerName': FirebaseAuth.instance.currentUser?.displayName ?? '',
         'createdAt': FieldValue.serverTimestamp(),
       });
-      Log.e('create_char');
+      Log.e('create_char'); invalidatePublicChars();
       if (mounted) Navigator.pop(context);
     } catch (_) {
       if (mounted) snack(context, 'Could not save. Try again.');
     }
     if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> aiWrite() async {
+    final prefs = await SharedPreferences.getInstance();
+    final day = DateTime.now().toIso8601String().substring(0, 10);
+    final n = prefs.getString('aiw_day') == day ? (prefs.getInt('aiw_n') ?? 0) : 0;
+    if (n >= 5) { snack(context, 'Daily limit reached (5). Try again tomorrow.'); return; }
+    if (idea.text.trim().length < 8) { snack(context, 'Describe your idea in a sentence.'); return; }
+    setState(() => writing = true);
+    try {
+      final tok = await FirebaseAuth.instance.currentUser!.getIdToken();
+      final r = await http.post(Uri.parse('$workerUrl/gen'), headers: {'Authorization': 'Bearer $tok', 'Content-Type': 'application/json'},
+          body: jsonEncode({'idea': idea.text.trim()})).timeout(const Duration(seconds: 60));
+      if (r.statusCode != 200) throw Exception('server ${r.statusCode}');
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      setState(() {
+        name.text = (j['name'] ?? '').toString(); tag.text = (j['tagline'] ?? '').toString();
+        persona.text = (j['persona'] ?? '').toString(); greet.text = (j['greeting'] ?? '').toString();
+        tags..clear()..addAll(((j['tags'] as List?) ?? []).map((e) => e.toString()).where((t) => allTags.contains(t)));
+      });
+      await prefs.setString('aiw_day', day); await prefs.setInt('aiw_n', n + 1);
+    } catch (e) { if (mounted) snack(context, 'Could not write it: $e'); }
+    if (mounted) setState(() => writing = false);
   }
 
   InputDecoration d(String l) => InputDecoration(labelText: l, filled: true, fillColor: Colors.white10,
@@ -59,6 +88,14 @@ class _CrS extends State<CreateScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Create your companion')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
+          Container(padding: const EdgeInsets.all(12), margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0x33FF2D75), Color(0x338E2DE2)])),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('✨ Write it for me', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                const SizedBox(height: 8),
+                TextField(controller: idea, maxLength: 200, decoration: d('One sentence idea (e.g. a jealous ex who is now my boss)')),
+                FilledButton(onPressed: writing ? null : aiWrite, child: Text(writing ? 'Writing…' : 'Generate with AI')),
+              ])),
           const Text('Look', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
           const SizedBox(height: 8),
           Row(children: [

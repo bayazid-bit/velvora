@@ -16,17 +16,19 @@ for n in range(2):
             f"https://api.cloudflare.com/client/v4/accounts/{os.environ['ACCT']}/ai/run/@cf/black-forest-labs/flux-1-schnell",
             data=json.dumps({"prompt": prompt + (", alternate take" if n else ""), "steps": 8}).encode(),
             headers={"Authorization": "Bearer " + os.environ["TOK"], "Content-Type": "application/json"})
-        open(f"site/img/{id}.jpg", "wb").write(base64.b64decode(json.load(urllib.request.urlopen(req, timeout=150))["result"]["image"]))
+        img = base64.b64decode(json.load(urllib.request.urlopen(req, timeout=150))["result"]["image"])
+        open(f"site/img/{id}.jpg", "wb").write(img)
         print("ok", id); break
     except urllib.error.HTTPError as e:
         body = e.read()[:120]
         print("  ", id, e.code, body)
-        if e.code in (401, 429, 403) or b"neuron" in body.lower(): print("STOP: auth/limit problem"); break
+        if e.code in (401, 429, 403) or b"neuron" in body.lower(): print("STOP: auth/limit problem"); sys.exit(3)
     except Exception as e:
         print("  ", id, e)
 else:
     print("FAILED", id)
 PY
+  [ $? -eq 3 ] && { echo "Daily limit reached. Re-run after 06:00 (Bangladesh time)."; exit 3; }
 }
 F="seductive confident pose, dramatic cinematic lighting with colored rim light, shallow depth of field, rich colors, semi-realistic digital painting, highly detailed, mature adult features, upper body"
 M="high-end fashion editorial photo, soft flattering studio light with a warm rim light, clean smooth skin, well-groomed, sharp jawline, confident expression, rich colors, highly detailed, mature adult features, upper body"

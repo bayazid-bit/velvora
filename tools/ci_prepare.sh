@@ -2,7 +2,7 @@
 set -e
 flutter create --org com.velvora --project-name velvora --platforms android .
 rm -rf lib && cp -r app_src/lib lib
-flutter pub add firebase_core firebase_auth cloud_firestore firebase_analytics http ota_update package_info_plus shared_preferences url_launcher share_plus:^10.1.4
+flutter pub add firebase_core firebase_auth cloud_firestore firebase_analytics http ota_update package_info_plus shared_preferences url_launcher share_plus:^10.1.4 cached_network_image flutter_tts
 sed -i 's/flutter\.minSdkVersion/23/' android/app/build.gradle*
 python3 - <<'PY'
 p='android/app/src/main/AndroidManifest.xml'
@@ -49,3 +49,12 @@ allprojects {
 }
 GRD
 fi
+
+# text-to-speech needs this on Android 11+
+python3 - <<'PY'
+p='android/app/src/main/AndroidManifest.xml'
+s=open(p).read()
+if 'TTS_SERVICE' not in s:
+    s=s.replace('<application','<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>\n    <application',1)
+open(p,'w').write(s)
+PY

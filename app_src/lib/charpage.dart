@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'characters.dart';
 import 'chat.dart';
 import 'profile.dart';
@@ -73,8 +74,9 @@ class CharPage extends StatelessWidget {
                   final i = k + 1, need = unlockLevels[k];
                   final open = owned.contains('${ch.id}_$i') || lvl >= need;
                   final url = ch.galleryImage(i);
-                  final img = Image.network(url, fit: BoxFit.cover, width: 140, height: 210,
-                      errorBuilder: (_, __, ___) => Container(width: 140, height: 210, color: const Color(0xFF241730), child: const Icon(Icons.image_not_supported, color: Colors.white24)));
+                  final img = CachedNetworkImage(imageUrl: url, fit: BoxFit.cover, width: 140, height: 210,
+                      placeholder: (_, __) => Container(width: 140, height: 210, color: const Color(0xFF241730)),
+                      errorWidget: (_, __, ___) => Container(width: 140, height: 210, color: const Color(0xFF241730), child: const Icon(Icons.image_not_supported, color: Colors.white24)));
                   return GestureDetector(
                     onTap: () => open ? view(context, url) : lockedSheet(context, i, need),
                     child: ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(width: 140, height: 210, child: Stack(fit: StackFit.expand, children: [

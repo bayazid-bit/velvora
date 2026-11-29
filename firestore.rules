@@ -11,7 +11,7 @@ service cloud.firestore {
         && (d.msgCount == o.msgCount || d.msgCount == o.msgCount + 1)
         && (
           d.coins == o.coins
-          || d.coins == o.coins - 1
+          || (d.coins >= o.coins - 3 && d.coins <= o.coins - 1 && d.coins >= 0)
           || (d.coins >= o.coins + 5 && d.coins <= o.coins + 10 && d.lastDaily == request.time && o.lastDaily < request.time - duration.value(20, 'h'))
           || (d.coins == o.coins - 8 && o.coins >= 8 && d.unlock is string
               && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/unlocks/$(d.unlock))

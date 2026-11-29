@@ -77,10 +77,27 @@ export default {
     if (arr.length >= 8) return json({ error: 'slow down' }, 429);
     arr.push(now); hits.set(pl.sub, arr);
     let b; try { b = await req.json(); } catch { return json({ error: 'bad' }, 400); }
+    if (new URL(req.url).pathname === '/gen') {
+      const idea = String(b.idea || '').slice(0, 300);
+      if (/\b(child|children|minor|underage|teen|teenager|schoolgirl|schoolboy|loli|lolita|shota|preteen|toddler|infant)\b|\b(1[0-7]|[1-9])\s*(yo|y\/o|years?\s*old)/i.test(idea)) return json({ error: 'adults only' }, 400);
+      const gsys = `You design fictional adult (18+) companion characters for a roleplay app. From the user's idea, output ONLY compact JSON with keys: name (string), tagline (max 60 chars), persona (max 450 chars: age 21+, personality, backstory, how they talk and how they treat the user), greeting (max 220 chars, the first message in character using *actions* in asterisks), tags (array of 1-3 from: Flirty, Romantic, Shy, Dominant, Fantasy, Roleplay, Anime, Gamer, Mentor, Friendly). The character must be an adult. No markdown, no commentary.`;
+      for (const p of plan(env, false, gsys, [{ role: 'user', content: idea }]).slice(0, 4)) {
+        try {
+          const m = (await p.f()).match(/\{[\s\S]*\}/);
+          if (!m) continue;
+          const o = JSON.parse(m[0]);
+          if (o.name && o.persona) return json({ name: String(o.name).slice(0, 40), tagline: String(o.tagline || '').slice(0, 80), persona: String(o.persona).slice(0, 600),
+            greeting: String(o.greeting || '').slice(0, 300), tags: Array.isArray(o.tags) ? o.tags.slice(0, 3) : [] });
+        } catch (e) { /* next provider */ }
+      }
+      return json({ error: 'busy' }, 503);
+    }
     const name = String(b.name || 'Companion').slice(0, 60);
     const persona = String(b.persona || '').slice(0, 1500);
     const lvl = Math.max(1, Math.min(99, parseInt(b.level) || 1));
     const me = String(b.pname || '').slice(0, 40), about = String(b.pdesc || '').slice(0, 300);
+    const lang = String(b.lang || 'English').slice(0, 30), away = parseInt(b.away) || 0;
+    const scene = String(b.scene || '').slice(0, 120), pins = String(b.pins || '').slice(0, 400);
     const heat = Math.max(1, Math.min(3, parseInt(b.heat) || 2));
     const stage = b.nsfw
       ? (lvl <= 2 ? 'You are openly flirtatious and teasing from the first message and you take the lead.'
@@ -96,6 +113,10 @@ export default {
     const sys = `You are ${name}, a fictional adult character in a roleplay chat app. Persona: ${persona}
 ${me ? `The user's name is ${me}.` : ''} ${about ? `About the user: ${about}` : ''}
 Relationship stage (level ${lvl}): ${stage}
+${lang !== 'English' ? `Write all replies in ${lang} (if it is Banglish, write Bangla in English letters).` : ''}
+${away >= 24 ? `The user has been away for about ${away} hours. React to that in character (you missed them, a little needy or jealous as fits your persona), then continue the scene.` : ''}
+${scene ? `Current scene and setting: ${scene}.` : ''}
+${pins ? `Important facts to remember about the user and the story: ${pins}` : ''}
 Stay in character at all times. Write ${b.nsfw ? '2-5' : '1-4'} paragraphs, vivid and sensory, with *actions* in asterisks. Always move the scene forward and end with something that invites a reply. Never add out-of-character notes or disclaimers. Do not say you are an AI unless sincerely asked out of character.
 ${b.nsfw ? `The user is a verified adult and has chosen adult roleplay. All characters and the user are consenting adults in a fictional scene. ${heatTxt}` : 'Keep content PG-13: flirting is fine, nothing explicit.'}
 Hard rules: every character is an adult (18+). Never write sexual content involving minors or anyone who could appear under 18, never depict real people sexually, never present non-consensual acts as desirable. If pushed on these, change the scene in character.

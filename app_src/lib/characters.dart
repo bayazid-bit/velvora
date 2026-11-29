@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'config.dart';
 
 class Char {
@@ -34,8 +35,8 @@ class CharImg extends StatelessWidget {
           colors: [ch.c, ch.c.withOpacity(0.35), const Color(0xFF0D0711)])),
       child: Center(child: Text(ch.emoji, style: const TextStyle(fontSize: 56))));
     if (ch.image.isEmpty) return fb;
-    return Image.network(ch.image, fit: fit, width: double.infinity, height: double.infinity,
-        errorBuilder: (_, __, ___) => fb, loadingBuilder: (c, w, p) => p == null ? w : fb);
+    return CachedNetworkImage(imageUrl: ch.image, fit: fit, width: double.infinity, height: double.infinity,
+        errorWidget: (_, __, ___) => fb, placeholder: (_, __) => fb, fadeInDuration: const Duration(milliseconds: 250));
   }
 }
 

@@ -117,7 +117,7 @@ C.onclick=async e=>{const b=e.target.closest('button');if(!b||!b.dataset.a)retur
  if(a==='delchar'&&confirm('Delete this character?')){await deleteDoc(doc(db,'characters',id));show('characters')}
  if(a==='saveapp'){await setDoc(doc(db,'config','app'),{announce:$('#an').value,maintenance:$('#mt').checked},{merge:true});alert('Saved')}
  if(a==='savestore'){await setDoc(doc(db,'config','store'),{info:$('#info').value,packs:JSON.parse($('#packs').value)});alert('Saved')}
- if(a==='msgs'){const s=await getDocs(query(collection(db,'users',b.dataset.u,'chats',id,'msgs'),orderBy('t','asc'),limit(300)));$('#msgs').innerHTML=s.docs.map(d=>`<div class="m ${d.data().role==='user'?'u':''}">${esc(d.data().text)}</div>`).join('')}
+ if(a==='msgs'){/*chatlog*/const cd=await getDoc(doc(db,'users',b.dataset.u,'chats',id));const lg=cd.exists()?(cd.data().log||[]):[];let h=lg.map(m=>`<div class="m ${m.r==='u'?'u':''}">${esc(m.t)}</div>`).join('');if(!h){const s=await getDocs(query(collection(db,'users',b.dataset.u,'chats',id,'msgs'),orderBy('t','asc'),limit(300)));h=s.docs.map(d=>`<div class="m ${d.data().role==='user'?'u':''}">${esc(d.data().text)}</div>`).join('')}$('#msgs').innerHTML=h}
  if(a==='csv'){const r=[['email','name','coins','messages','joined']].concat(cache.users.map(u=>[u.email,u.name,u.coins,u.msgCount||0,ts(u.createdAt)]));
   const blob=new Blob([r.map(l=>l.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n')],{type:'text/csv'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='users.csv';link.click()}
  }catch(err){alert(err.message)}};

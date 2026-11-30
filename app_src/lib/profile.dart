@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'applock.dart';
 import 'config.dart';
 import 'daily.dart';
 import 'me_screens.dart';
@@ -84,6 +85,7 @@ class _ProfileS extends State<Profile> {
           value: langs.contains(lang) ? lang : 'English', underline: const SizedBox(), dropdownColor: kCard2,
           items: [for (final l in langs) DropdownMenuItem(value: l, child: Text(l))],
           onChanged: (v) async { if (v == null) return; set(() => lang = v); setState(() {}); (await SharedPreferences.getInstance()).setString('lang', v); })),
+        ListTile(leading: const Icon(Icons.lock_outline), title: const Text('App lock (PIN)'), onTap: () { Navigator.pop(context); pinSettings(context); }),
         ListTile(leading: const Icon(Icons.privacy_tip_outlined), title: const Text('Privacy Policy'), onTap: () => openUrl('$siteUrl/privacy')),
         ListTile(leading: const Icon(Icons.description_outlined), title: const Text('Terms'), onTap: () => openUrl('$siteUrl/terms')),
         ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete all my chats'), onTap: () { Navigator.pop(context); wipe(); }),

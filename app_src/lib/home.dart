@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'chat.dart';
 import 'charpage.dart';
 import 'characters.dart';
 import 'daily.dart';
@@ -70,11 +71,14 @@ class _HT extends State<HomeTab> {
   Widget banners(Map<String, dynamic>? cfg) {
     final list = ((cfg?['banners'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final items = list.isEmpty ? defBanners.map((e) => Map<String, dynamic>.from(e)).toList() : list;
+    items.insert(0, {'cod': true});
     if (!showBanner) return const SizedBox();
     return Column(children: [
       SizedBox(height: 140, child: Stack(children: [
         PageView.builder(itemCount: items.length, onPageChanged: (i) => setState(() => page = i), itemBuilder: (c, i) {
-          final b = items[i]; final col = Color(((b['color'] ?? 0xFFFF3FA4) as num).toInt());
+          final b = items[i];
+          if (b['cod'] == true) return codCard();
+          final col = Color(((b['color'] ?? 0xFFFF3FA4) as num).toInt());
           return Container(
             margin: const EdgeInsets.symmetric(horizontal: 2), padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: kBorder),
@@ -92,6 +96,43 @@ class _HT extends State<HomeTab> {
       ])),
     ]);
   }
+
+  Widget codCard() {
+    final x = builtIns[DateTime.now().difference(DateTime(2024)).inDays % builtIns.length];
+    return GestureDetector(
+      onTap: () => open(x),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: kBorder)),
+        child: ClipRRect(borderRadius: BorderRadius.circular(16), child: Stack(fit: StackFit.expand, children: [
+          CharImg(x),
+          const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft, colors: [Colors.transparent, Color(0xE6060521)]))),
+          Positioned(left: 16, bottom: 14, right: 90, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            pill('✨ Character of the day', filled: true, color: kPink), const SizedBox(height: 6),
+            Text(x.name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+            Text(x.tagline, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+          ])),
+        ])),
+      ),
+    );
+  }
+
+  Widget continueRow() => ValueListenableBuilder<List<Char>>(
+        valueListenable: RecentStore.list,
+        builder: (c, l, _) {
+          if (l.isEmpty) return const SizedBox();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Padding(padding: EdgeInsets.only(top: 6, bottom: 8), child: Text('Continue chatting', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+            SizedBox(height: 92, child: ListView(scrollDirection: Axis.horizontal, children: [for (final ch in l) GestureDetector(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(ch: ch))),
+              child: Padding(padding: const EdgeInsets.only(right: 14), child: Column(children: [
+                Container(padding: const EdgeInsets.all(2.5), decoration: const BoxDecoration(shape: BoxShape.circle, gradient: kGrad),
+                    child: CircleAvatar(radius: 28, backgroundColor: ch.c, child: ClipOval(child: SizedBox(width: 56, height: 56, child: CharImg(ch))))),
+                const SizedBox(height: 4),
+                SizedBox(width: 64, child: Text(ch.name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600))),
+              ])))])),
+            const SizedBox(height: 6),
+          ]);
+        });
 
   Widget card(Char x, bool fav, int i) => TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1), duration: Duration(milliseconds: 300 + (i % 8) * 60),
@@ -154,6 +195,7 @@ class _HT extends State<HomeTab> {
                         decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: kCard, border: Border.all(color: kBorder)), child: Text('📣 $t'));
                   }),
                   const DailyBanner(),
+                  continueRow(),
                   Row(children: [
                     PopupMenuButton<String>(color: kCard2, onSelected: (v) => setState(() => sort = v), child: filterPill(sort),
                         itemBuilder: (_) => [for (final o in ['Trending', 'Community', 'A–Z']) PopupMenuItem(value: o, child: Text(o))]),

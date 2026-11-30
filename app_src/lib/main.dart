@@ -5,10 +5,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 import 'chats.dart';
+import 'applock.dart';
 import 'config.dart';
 import 'create.dart';
 import 'daily.dart';
 import 'home.dart';
+import 'onboarding.dart';
 import 'profile.dart';
 import 'quests.dart';
 import 'store.dart';
@@ -69,7 +71,7 @@ class _LS extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) { UserStore.stop(); checkUpdate(context); });
+    WidgetsBinding.instance.addPostFrameCallback((_) { UserStore.stop(); RecentStore.stop(); checkUpdate(context); });
   }
 
   Future<void> go() async {
@@ -151,6 +153,7 @@ class _BootS extends State<Boot> {
             ])));
           }
           UserStore.start();
+          RecentStore.start();
           return ValueListenableBuilder<Map<String, dynamic>?>(
             valueListenable: UserStore.data,
             builder: (c, u, _) {
@@ -166,7 +169,7 @@ class _BootS extends State<Boot> {
                   if (a.data?['maintenance'] == true) {
                     return const Scaffold(body: Center(child: Padding(padding: EdgeInsets.all(30), child: Text('🛠 Velvora is getting even hotter.\nBe right back!', textAlign: TextAlign.center, style: TextStyle(fontSize: 18)))));
                   }
-                  return const Home();
+                  return const AppLock(child: Home());
                 });
             },
           );
@@ -186,7 +189,7 @@ class _HomeS extends State<Home> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => checkUpdate(context));
+    WidgetsBinding.instance.addPostFrameCallback((_) { checkUpdate(context); maybeOnboard(context); });
   }
 
   void go(int i) { setState(() { tab = i; built[i] = true; }); Log.e('tab', {'i': i}); }

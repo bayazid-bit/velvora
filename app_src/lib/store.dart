@@ -5,6 +5,22 @@ import 'characters.dart';
 import 'util.dart';
 
 /// ONE shared listener on the user document (instead of one per screen) => far fewer Firestore reads.
+class RecentStore {
+  static final ValueNotifier<List<Char>> list = ValueNotifier([]);
+  static StreamSubscription? _s;
+  static String? _uid;
+  static void start() {
+    final u = FirebaseAuth.instance.currentUser;
+    if (u == null) { stop(); return; }
+    if (_uid == u.uid) return;
+    stop();
+    _uid = u.uid;
+    _s = fs.collection('users').doc(u.uid).collection('chats').orderBy('updated', descending: true).limit(8).snapshots().listen(
+        (q) { list.value = q.docs.map((d) => Char.fromMap(d.id, d.data())).toList(); }, onError: (_) {});
+  }
+  static void stop() { _s?.cancel(); _s = null; _uid = null; if (list.value.isNotEmpty) list.value = []; }
+}
+
 class UserStore {
   static final ValueNotifier<Map<String, dynamic>?> data = ValueNotifier(null);
   static StreamSubscription? _s;

@@ -24,7 +24,8 @@ class Msg {
 
 class ChatScreen extends StatefulWidget {
   final Char ch;
-  const ChatScreen({super.key, required this.ch});
+  final String? scene, opening;
+  const ChatScreen({super.key, required this.ch, this.scene, this.opening});
   @override State<ChatScreen> createState() => _CS();
 }
 
@@ -37,6 +38,8 @@ class _CS extends State<ChatScreen> {
   String pname = '', pdesc = '', pins = '', scene = '', lang = 'English';
   List<String> sugg = [];
   final stars = <int, int>{};
+  double fontSize = 16;
+  bool plainBg = false, tip = false, showDown = false;
   int helpIdx = 0;
   FlutterTts? tts;
   Char get ch => widget.ch;
@@ -62,6 +65,10 @@ class _CS extends State<ChatScreen> {
     super.initState();
     UserStore.data.addListener(_onUser);
     _onUser();
+    sc.addListener(() {
+      final far = sc.hasClients && sc.position.maxScrollExtent - sc.offset > 400;
+      if (far != showDown && mounted) setState(() => showDown = far);
+    });
     load();
   }
 
@@ -72,6 +79,9 @@ class _CS extends State<ChatScreen> {
     try {
       final p = await SharedPreferences.getInstance();
       lang = p.getString('lang') ?? 'English';
+      fontSize = p.getDouble('chat_font') ?? 16;
+      plainBg = p.getBool('plain_bg') ?? false;
+      tip = !(p.getBool('tip_chat') ?? false);
       final meta = await chat.get();
       final m = meta.data();
       if (m != null) {
@@ -93,7 +103,10 @@ class _CS extends State<ChatScreen> {
         }
       }
     } catch (_) {}
-    msgs.insert(0, Msg('assistant', ch.greeting, local: true));
+    final fresh = msgs.isEmpty;
+    if (widget.scene != null) scene = widget.scene!;
+    if (fresh && widget.opening != null) { msgs.insert(0, Msg('assistant', widget.opening!)); }
+    else { msgs.insert(0, Msg('assistant', ch.greeting, local: true)); }
     if (mounted) setState(() => loading = false);
     toEnd();
   }
@@ -274,6 +287,30 @@ class _CS extends State<ChatScreen> {
     HapticFeedback.selectionClick();
   }
 
+  Future<void> togglePlain() async {
+    setState(() => plainBg = !plainBg);
+    (await SharedPreferences.getInstance()).setBool('plain_bg', plainBg);
+  }
+
+  void fontSheet() => showModalBottomSheet(context: context, backgroundColor: kCard, builder: (_) => StatefulBuilder(builder: (c, set) => SafeArea(child: Padding(
+        padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Text size', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          Slider(value: fontSize, min: 14, max: 24, divisions: 10, activeColor: kPink, label: fontSize.toStringAsFixed(0),
+              onChanged: (v) { set(() {}); setState(() => fontSize = v); },
+              onChangeEnd: (v) async => (await SharedPreferences.getInstance()).setDouble('chat_font', v)),
+          Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xF2331E6E), borderRadius: BorderRadius.circular(16)),
+              child: Text.rich(TextSpan(style: TextStyle(fontSize: fontSize, height: 1.5, color: Colors.white), children: richSpans('*smiles and leans closer* "This is how your messages will look."', const Color(0xFFD7C8FF))))),
+        ])))));
+
+  Widget tipBanner() => Container(
+        margin: const EdgeInsets.fromLTRB(12, 6, 12, 0), padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        decoration: BoxDecoration(color: kCard2, borderRadius: BorderRadius.circular(14), border: Border.all(color: kBorder)),
+        child: Row(children: [
+          const Text('💡', style: TextStyle(fontSize: 20)), const SizedBox(width: 10),
+          const Expanded(child: Text('Tip: tap Help Me Reply for ideas. Use ⚙ to change heat, set the scene and text size.', style: TextStyle(fontSize: 12.5, color: kLav))),
+          InkWell(onTap: () async { setState(() => tip = false); (await SharedPreferences.getInstance()).setBool('tip_chat', true); }, child: const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.close, size: 18))),
+        ]));
+
   Widget tool(IconData i, VoidCallback f) => InkWell(onTap: f, borderRadius: BorderRadius.circular(12), child: Container(
         width: 44, height: 40, decoration: BoxDecoration(color: kCard.withOpacity(0.85), borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)), child: Icon(i, color: kLav, size: 22)));
 
@@ -290,15 +327,15 @@ class _CS extends State<ChatScreen> {
               ? [Text(myName, style: const TextStyle(color: kLav, fontWeight: FontWeight.w800, fontSize: 13)), const SizedBox(width: 8), avatarFor(true)]
               : [avatarFor(false), const SizedBox(width: 8), Text(ch.name, style: const TextStyle(color: kLav, fontWeight: FontWeight.w800, fontSize: 13))])),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.86),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.88),
             decoration: BoxDecoration(
-              color: me ? const Color(0xD92B49B8) : const Color(0xD94B2A86),
+              color: me ? const Color(0xF22B49B8) : const Color(0xF2331E6E),
               borderRadius: BorderRadius.only(topLeft: const Radius.circular(18), topRight: const Radius.circular(18),
                   bottomLeft: Radius.circular(me ? 18 : 4), bottomRight: Radius.circular(me ? 4 : 18))),
             child: (!me && m.fresh && isLast)
-                ? TypeText(m.text, onTick: () { if (sc.hasClients) sc.jumpTo(sc.position.maxScrollExtent); })
-                : SelectableText.rich(TextSpan(style: const TextStyle(height: 1.4, fontSize: 15.5), children: richSpans(m.text, me ? const Color(0xFFC9D6FF) : const Color(0xFFD7C8FF)))),
+                ? TypeText(m.text, size: fontSize, onTick: () { if (sc.hasClients) sc.jumpTo(sc.position.maxScrollExtent); })
+                : SelectableText.rich(TextSpan(style: TextStyle(height: 1.5, fontSize: fontSize, color: Colors.white), children: richSpans(m.text, me ? const Color(0xFFC9D6FF) : const Color(0xFFD7C8FF)))),
           ),
           if (!me && !busy) Padding(padding: const EdgeInsets.only(top: 4), child: Row(mainAxisSize: MainAxisSize.min, children: [
             InkWell(onTap: () => speak(m.text), child: const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.volume_up_outlined, size: 20, color: kLav))),
@@ -338,12 +375,16 @@ class _CS extends State<ChatScreen> {
               onSelected: (v) {
                 if (v == 'reset') reset();
                 if (v == 'scene') pickScene();
+                if (v == 'font') fontSheet();
+                if (v == 'bg') togglePlain();
                 if (v == 'pins') editPins();
                 if (v.startsWith('heat')) { setState(() => heat = int.parse(v.substring(4))); snack(context, 'Heat: ${heatIcons[heat]}'); }
                 if (v == 'report') { Log.e('report', {'char': ch.id}); snack(context, 'Thanks, we will review this character.'); }
               },
               itemBuilder: (_) => [
                 if (ch.nsfw) ...[for (int i = 1; i <= 3; i++) PopupMenuItem(value: 'heat$i', child: Text('${heat == i ? '✓ ' : ''}Heat: ${heatIcons[i]}'))],
+                const PopupMenuItem(value: 'font', child: Text('Aa  Text size')),
+                PopupMenuItem(value: 'bg', child: Text(plainBg ? '🖼  Show background' : '🌑  Plain background')),
                 const PopupMenuItem(value: 'scene', child: Text('🎬 Set the scene')),
                 const PopupMenuItem(value: 'pins', child: Text('🧠 Memory')),
                 const PopupMenuItem(value: 'reset', child: Text('Start over')),
@@ -354,10 +395,11 @@ class _CS extends State<ChatScreen> {
         ),
         body: Stack(children: [
           Positioned.fill(child: Stack(fit: StackFit.expand, children: [
-            ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 6, sigmaY: 6), child: CharImg(ch)),
-            Container(color: const Color(0xA6060521)),
+            if (!plainBg) ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 6, sigmaY: 6), child: CharImg(ch)),
+            Container(color: plainBg ? kBg : const Color(0xCC060521)),
           ])),
           Column(children: [
+            if (tip) tipBanner(),
             Expanded(child: loading ? const Center(child: CircularProgressIndicator()) : ListView.builder(
               controller: sc, padding: const EdgeInsets.fromLTRB(12, 4, 12, 8), itemCount: msgs.length + (busy ? 1 : 0),
               itemBuilder: (c, i) => i == msgs.length
@@ -392,6 +434,7 @@ class _CS extends State<ChatScreen> {
               ]),
             )),
           ]),
+          if (showDown) Positioned(right: 14, bottom: 150, child: FloatingActionButton.small(backgroundColor: kCard2, onPressed: toEnd, child: const Icon(Icons.keyboard_arrow_down, color: kPink))),
           if (burst) Positioned.fill(child: IgnorePointer(child: Stack(children: [
             Center(child: Text('💗 ${loveTitle(level)}!', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, shadows: [Shadow(blurRadius: 16, color: kPink)]))),
             for (int i = 0; i < 14; i++) TweenAnimationBuilder<double>(
@@ -404,13 +447,17 @@ class _CS extends State<ChatScreen> {
       );
 }
 
-/// *action text* is shown in italics and a softer colour, "dialogue" stays normal.
+/// *actions* are italic and softer, "dialogue" is bold white, narration stays normal.
 List<InlineSpan> richSpans(String t, Color act) {
   final out = <InlineSpan>[];
   int i = 0;
-  for (final m in RegExp(r'\*([^*]+)\*').allMatches(t)) {
+  for (final m in RegExp(r'\*([^*]+)\*|"([^"]+)"|“([^”]+)”').allMatches(t)) {
     if (m.start > i) out.add(TextSpan(text: t.substring(i, m.start)));
-    out.add(TextSpan(text: m.group(1), style: TextStyle(fontStyle: FontStyle.italic, color: act)));
+    if (m.group(1) != null) {
+      out.add(TextSpan(text: m.group(1), style: TextStyle(fontStyle: FontStyle.italic, color: act)));
+    } else {
+      out.add(TextSpan(text: m.group(0), style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white)));
+    }
     i = m.end;
   }
   if (i < t.length) out.add(TextSpan(text: t.substring(i)));
@@ -437,8 +484,8 @@ class _DotsS extends State<Dots> with SingleTickerProviderStateMixin {
 }
 
 class TypeText extends StatefulWidget {
-  final String text; final VoidCallback? onTick;
-  const TypeText(this.text, {super.key, this.onTick});
+  final String text; final VoidCallback? onTick; final double size;
+  const TypeText(this.text, {super.key, this.onTick, this.size = 16});
   @override State<TypeText> createState() => _TypeTextS();
 }
 
@@ -455,5 +502,5 @@ class _TypeTextS extends State<TypeText> {
     });
   }
   @override void dispose() { t?.cancel(); super.dispose(); }
-  @override Widget build(BuildContext context) => Text.rich(TextSpan(style: const TextStyle(height: 1.4, fontSize: 15.5), children: richSpans(widget.text.substring(0, n), const Color(0xFFD7C8FF))));
+  @override Widget build(BuildContext context) => Text.rich(TextSpan(style: TextStyle(height: 1.5, fontSize: widget.size, color: Colors.white), children: richSpans(widget.text.substring(0, n), const Color(0xFFD7C8FF))));
 }

@@ -2,7 +2,10 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:share_plus/share_plus.dart';
 import 'characters.dart';
+import 'config.dart';
+import 'scenarios.dart';
 import 'chat.dart';
 import 'profile.dart';
 import 'util.dart';
@@ -57,6 +60,27 @@ class CharPage extends StatelessWidget {
         TextButton(onPressed: () { Navigator.pop(c); Navigator.pushReplacement(c, MaterialPageRoute(builder: (_) => ChatScreen(ch: ch))); }, child: const Text('Chat to level up 💗')),
       ])));
 
+  Widget scenarioRow(BuildContext context) {
+    final list = scenariosFor(ch);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 18),
+      const Text('🎬 Start a scenario', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+      const SizedBox(height: 4),
+      const Text('Jump straight into a story with a ready-made scene.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+      const SizedBox(height: 10),
+      SizedBox(height: 96, child: ListView.separated(
+        scrollDirection: Axis.horizontal, itemCount: list.length, separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (c, i) => GestureDetector(
+          onTap: () { Log.e('scenario'); Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatScreen(ch: ch, scene: list[i][2], opening: list[i][3]))); },
+          child: Container(width: 150, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFF161432), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF4B3FA6))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text(list[i][1], style: const TextStyle(fontSize: 26)), const SizedBox(height: 6),
+              Text(list[i][0], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+            ]))),
+      )),
+    ]);
+  }
+
   Widget gallery(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: fs.collection('users').doc(uid).collection('chats').doc(ch.id).snapshots(),
         builder: (c, cs) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -99,7 +123,8 @@ class CharPage extends StatelessWidget {
           CustomScrollView(slivers: [
             SliverAppBar(
               expandedHeight: 460, pinned: true, backgroundColor: const Color(0xFF060521),
-              actions: [StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              actions: [IconButton(icon: const Icon(Icons.ios_share), onPressed: () { Log.e('share'); Share.share('Chat with ${ch.name} on $appName 💋 $siteUrl'); }),
+                StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                 stream: fs.collection('users').doc(uid).collection('favs').doc(ch.id).snapshots(),
                 builder: (c, s) {
                   final fav = s.data?.exists == true;
@@ -117,6 +142,7 @@ class CharPage extends StatelessWidget {
               const SizedBox(height: 12),
               Wrap(spacing: 8, children: [for (final t in ch.tags) Chip(label: Text(t), backgroundColor: Colors.white10)]),
               if (ch.gallery > 0) gallery(context),
+              scenarioRow(context),
               const SizedBox(height: 16),
               const Text('About', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
               const SizedBox(height: 6),

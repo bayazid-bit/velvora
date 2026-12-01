@@ -1,6 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Velvora Admin</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
+[hidden]{display:none!important}
 :root{color-scheme:dark;--bg:#0b0d1a;--p:#12152a;--p2:#1a1e3a;--bd:#262b4d;--t:#e8eaf6;--m:#8f97c4;--a:#ff3fa4;--b:#8e2de2;--g:#2ecc9a;--r:#ff5c7a;--y:#ffb84d;--c:#38bdf8}
 *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--t);font-size:14px}
 button{font:inherit;cursor:pointer}a{color:var(--c)}
@@ -67,6 +68,15 @@ const ini=u=>nm(u).split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
 const pad=n=>String(n).padStart(2,'0');const dkey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const lastDays=n=>{const o=[];for(let i=n-1;i>=0;i--){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-i);o.push(d)}return o};
 const money=n=>'$'+(Math.round(n*100)/100).toLocaleString();
+const DEF_PACKS=[{coins:150,price:'$2.99',usd:2.99,badge:''},{coins:500,price:'$7.99',usd:7.99,badge:'POPULAR'},{coins:1200,price:'$14.99',usd:14.99,badge:'BEST VALUE'},{coins:3000,price:'$29.99',usd:29.99,badge:''}];
+const DEF_METHODS=[
+ {id:'binance_pay',emoji:'🟡',name:'Binance Pay',type:'crypto',network:'Binance Pay ID',address:'PASTE-YOUR-BINANCE-PAY-ID',explorer:'',note:'Zero fee. Open Binance > Pay > Send, enter this ID and send the exact USDT amount. Paste the order ID here.',enabled:true},
+ {id:'binance_gift_card',emoji:'🎁',name:'Binance Gift Card',type:'giftcode',network:'Binance Gift Card (USDT)',address:'',explorer:'',note:'In the Binance app go to Gift Card > Create, choose USDT, enter the exact pack price, then paste the code below.',enabled:true},
+ {id:'usdt_bep20',emoji:'💵',name:'USDT (BEP20)',type:'crypto',network:'BNB Smart Chain (BEP20)',address:'PASTE-YOUR-BSC-ADDRESS',explorer:'https://bscscan.com/tx/{tx}',note:'Low network fee. Send only USDT on the BEP20 network.',enabled:true},
+ {id:'usdt_trc20',emoji:'💵',name:'USDT (TRC20)',type:'crypto',network:'TRON (TRC20)',address:'PASTE-YOUR-TRON-ADDRESS',explorer:'https://tronscan.org/#/transaction/{tx}',note:'Network fee is about 1 USD. Send only USDT on the TRC20 network.',enabled:true},
+ {id:'bitcoin',emoji:'₿',name:'Bitcoin',type:'crypto',network:'Bitcoin',address:'PASTE-YOUR-BTC-ADDRESS',explorer:'https://mempool.space/tx/{tx}',note:'Fees vary. Best for bigger packs.',enabled:false},
+ {id:'litecoin',emoji:'Ł',name:'Litecoin',type:'crypto',network:'Litecoin',address:'PASTE-YOUR-LTC-ADDRESS',explorer:'https://litecoinspace.org/tx/{tx}',note:'Low fee and fast.',enabled:false},
+ {id:'mobile_wallet',emoji:'📱',name:'bKash / Nagad (Send Money)',type:'wallet',network:'Mobile wallet',address:'PASTE-YOUR-NUMBER',explorer:'',note:'Send Money to this number and paste the TrxID.',enabled:false}];
 const S={users:[],events:[],orders:[],chars:[],uMap:{},t:0,upage:1,ufilter:'all',uq:'',usort:'createdAt',otab:'pending',rtab:'report'};
 let charts=[],timer=null,cur='dashboard';
 Chart.defaults.color='#8f97c4';Chart.defaults.borderColor='rgba(255,255,255,.06)';Chart.defaults.font.family='Inter,system-ui,sans-serif';
@@ -176,11 +186,16 @@ async live(){
  await run();timer=setInterval(run,10000);$('#lt').onchange=run;$('#lq').oninput=run},
 async orders(){
  await ensureUsers(S.orders.map(o=>o.uid));const O=S.orders;
+ const st=await getDoc(doc(db,'config','store'));const MM={};((st.exists()&&st.data().methods)||[]).forEach(m=>MM[m.id]=m);
+ const rc={};O.forEach(o=>{const k=(o.txRef||'').trim().toLowerCase();if(k)rc[k]=(rc[k]||0)+1});
  const sel=S.otab==='all'?O:O.filter(o=>o.status===S.otab);const sum=O.filter(o=>o.status==='approved').reduce((a,o)=>a+(Number(o.usd)||0),0);
- $('#view').innerHTML=`<h2>Orders</h2><div class="sub">Approved revenue: <b>${money(sum)}</b> · ${O.filter(o=>o.status==='pending').length} awaiting approval</div>
+ const link=o=>{const m=MM[o.methodId];const t=m&&m.explorer;return t&&/^https:\/\//.test(t)&&o.txRef?`<a target="_blank" rel="noopener" href="${esc(t.replace('{tx}',encodeURIComponent(o.txRef.trim())))}">Open in explorer ↗</a>`:''};
+ $('#view').innerHTML=`<h2>Orders</h2><div class="sub">Approved revenue: <b>${money(sum)}</b> · ${O.filter(o=>o.status==='pending').length} awaiting approval. Verify the payment in your wallet or Binance before approving.</div>
  <div class="tabs">${['pending','approved','rejected','all'].map(t=>`<button data-ot="${t}" class="${S.otab===t?'on':''}">${t[0].toUpperCase()+t.slice(1)} (${t==='all'?O.length:O.filter(o=>o.status===t).length})</button>`).join('')}</div>
- <div class="card" style="padding:0"><div class="tw"><table><tr><th>Customer</th><th>Coins</th><th>Price</th><th>Payment reference</th><th>Date</th><th>Status</th><th></th></tr>
- ${sel.map(o=>`<tr><td>${S.uMap[o.uid]?ucell(o.uid):'<b>'+esc(o.email)+'</b>'}</td><td>🪙 ${o.coins}</td><td>${esc(o.price)}</td><td><code>${esc(o.txRef)}</code></td><td>${fmt(o.createdAt)}</td><td><span class="badge ${o.status==='approved'?'g':o.status==='rejected'?'r':'y'}">${o.status}</span></td>
+ <div class="card" style="padding:0"><div class="tw"><table><tr><th>Customer</th><th>Pack</th><th>Method</th><th>Reference / code</th><th>Date</th><th>Status</th><th></th></tr>
+ ${sel.map(o=>`<tr><td>${S.uMap[o.uid]?ucell(o.uid):'<b>'+esc(o.email)+'</b>'}</td><td><b>🪙 ${o.coins}</b><br><small>${esc(o.price)}</small></td><td>${esc(o.methodName||'—')}<br><small style="color:var(--m)">${esc(o.methodType||'')}</small></td>
+ <td><code style="word-break:break-all">${esc(o.txRef)}</code> <button class="btn g sm" data-a="copyref" data-v="${esc(o.txRef)}">Copy</button><br>${link(o)} ${rc[(o.txRef||'').trim().toLowerCase()]>1?'<span class="badge r">Duplicate reference</span>':''}</td>
+ <td>${fmt(o.createdAt)}</td><td><span class="badge ${o.status==='approved'?'g':o.status==='rejected'?'r':'y'}">${o.status}</span></td>
  <td>${o.status==='pending'?`<button class="btn sm" data-a="approve" data-id="${esc(o.id)}">Approve</button> <button class="btn d sm" data-a="reject" data-id="${esc(o.id)}">Reject</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nothing here</td></tr>'}</table></div></div>`},
 async characters(){
  await ensureUsers(S.chars.map(c=>c.owner));
@@ -205,14 +220,25 @@ async settings(){
    const events=[...document.querySelectorAll('.er')].map(r=>{const i=r.querySelectorAll('input');return{emoji:i[0].value,title:i[1].value,text:i[2].value}}).filter(b=>b.title);
    await setDoc(doc(db,'config','app'),{announce:$('#an').value,maintenance:$('#mt').checked,banners,events},{merge:true});toast('Saved')}}},
 async store(){
- const d=await getDoc(doc(db,'config','store'));const x=d.exists()?d.data():{info:'Send payment to … then paste the transaction ID.',packs:[{coins:100,price:'$1',usd:1},{coins:550,price:'$5',usd:5},{coins:1200,price:'$10',usd:10}]};
- const prow=p=>`<div class="ed s pr"><input type="number" placeholder="Coins" value="${esc(p.coins||'')}"><input placeholder="Price label e.g. $5" value="${esc(p.price||'')}"><input type="number" step="0.01" placeholder="USD value" value="${esc(p.usd||'')}"><span></span><button class="btn d sm" data-rm>✕</button></div>`;
- $('#view').innerHTML=`<h2>Store</h2><div class="sub">What users see when buying coins</div><div class="grid g2"><div class="card"><h3>Payment instructions</h3><textarea id="info" rows="8">${esc(x.info)}</textarea></div>
- <div class="card"><h3>Coin packs <button class="btn g sm" id="addp">+ Add pack</button></h3><div id="pl">${(x.packs||[]).map(prow).join('')}</div></div></div><br><button class="btn" id="savestore">Save store</button>`;
- $('#addp').onclick=()=>$('#pl').insertAdjacentHTML('beforeend',prow({}));
- $('#view').onclick=async e=>{if(e.target.dataset.rm!==undefined){e.target.closest('.ed').remove();return}
-  if(e.target.id==='savestore'){const packs=[...document.querySelectorAll('.pr')].map(r=>{const i=r.querySelectorAll('input');return{coins:Number(i[0].value),price:i[1].value,usd:Number(i[2].value)}}).filter(p=>p.coins>0);
-   await setDoc(doc(db,'config','store'),{info:$('#info').value,packs});toast('Store saved')}}}
+ const d=await getDoc(doc(db,'config','store'));const x=d.exists()?d.data():{};
+ const methods=(x.methods&&x.methods.length)?x.methods:DEF_METHODS;const packs=(x.packs&&x.packs.length)?x.packs:DEF_PACKS;
+ const prow=p=>`<div class="ed s pr"><input type="number" placeholder="Coins" value="${esc(p.coins||'')}"><input placeholder="Price label e.g. $7.99" value="${esc(p.price||'')}"><input type="number" step="0.01" placeholder="USD value" value="${esc(p.usd||'')}"><input placeholder="Badge (optional)" value="${esc(p.badge||'')}"><button class="btn d sm" data-rm>✕</button></div>`;
+ const mrow=m=>`<div class="card mr" style="margin-bottom:10px;background:var(--p2)"><div class="ed" style="grid-template-columns:56px 1fr 150px auto auto"><input placeholder="🙂" value="${esc(m.emoji||'')}"><input placeholder="Name shown to users" value="${esc(m.name||'')}"><select>${[['crypto','Crypto'],['giftcode','Gift card code'],['wallet','Mobile wallet']].map(([v,l])=>`<option value="${v}" ${m.type===v?'selected':''}>${l}</option>`).join('')}</select><label><input type="checkbox" ${m.enabled!==false?'checked':''}> Enabled</label><button class="btn d sm" data-rm>✕</button></div>
+  <input placeholder="Network or label (e.g. TRON TRC20)" value="${esc(m.network||'')}" style="margin-bottom:8px"><input placeholder="Address / Pay ID / number that users send to" value="${esc(m.address||'')}" style="margin-bottom:8px"><input placeholder="Explorer link, use {tx} for the hash (optional)" value="${esc(m.explorer||'')}" style="margin-bottom:8px"><textarea rows="2" placeholder="Instructions shown to the user">${esc(m.note||'')}</textarea></div>`;
+ $('#view').innerHTML=`<h2>Store</h2><div class="sub">Coin packs and payment methods shown in the app. Paste your real addresses before saving.</div>
+ <div class="grid g2"><div class="card"><h3>💰 Coin packs <span><button class="btn g sm" id="recp">Load recommended prices</button> <button class="btn g sm" id="addp">+ Add</button></span></h3><div id="pl">${packs.map(prow).join('')}</div>
+ <p style="color:var(--m);font-size:12px">Tip: keep the price label and USD value the same. The USD value feeds your revenue charts.</p></div>
+ <div class="card"><h3>📝 Notes shown at the bottom of the store</h3><textarea id="info" rows="4">${esc(x.info||'Payments are verified manually. Keep your payment reference until your coins arrive.')}</textarea><br><br><label>Typical verification time<input id="eta" value="${esc(x.eta||'a few hours')}"></label></div></div>
+ <div class="card" style="margin-top:14px"><h3>💳 Payment methods <button class="btn g sm" id="addm">+ Add method</button></h3><div id="ml">${methods.map(mrow).join('')}</div></div><br><button class="btn" id="savestore">Save store</button>`;
+ $('#addp').onclick=()=>$('#pl').insertAdjacentHTML('beforeend',prow({}));$('#addm').onclick=()=>$('#ml').insertAdjacentHTML('beforeend',mrow({type:'crypto',enabled:true}));
+ $('#recp').onclick=()=>{$('#pl').innerHTML=DEF_PACKS.map(prow).join('')};
+ $('#view').onclick=async e=>{if(e.target.dataset.rm!==undefined){(e.target.closest('.mr')||e.target.closest('.ed')).remove();return}
+  if(e.target.id==='savestore'){
+   const packs=[...document.querySelectorAll('.pr')].map(r=>{const i=r.querySelectorAll('input');return{coins:Number(i[0].value),price:i[1].value,usd:Number(i[2].value),badge:i[3].value}}).filter(p=>p.coins>0);
+   const methods=[...document.querySelectorAll('.mr')].map(r=>{const f=r.querySelectorAll('input,select,textarea');const name=f[1].value;
+    return{id:name.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||('m'+Math.random().toString(36).slice(2,6)),emoji:f[0].value,name,type:f[2].value,enabled:f[3].checked,network:f[4].value,address:f[5].value,explorer:f[6].value,note:f[7].value}}).filter(m=>m.name);
+   if(methods.some(m=>m.enabled&&/PASTE-YOUR/.test(m.address))){toast('Replace every PASTE-YOUR… address (or disable that method) before saving',1);return}
+   await setDoc(doc(db,'config','store'),{info:$('#info').value,eta:$('#eta').value,packs,methods});toast('Store saved ✓')}}}
 };
 async function openUser(id){
  let u=S.uMap[id];if(!u){const d=await getDoc(doc(db,'users',id));if(!d.exists())return toast('User not found',1);u=S.uMap[id]={id,...d.data()}}
@@ -236,12 +262,13 @@ document.body.addEventListener('click',async e=>{
  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
  try{
  if(a==='copy'){navigator.clipboard.writeText(b.dataset.v);toast('Email copied')}
+ if(a==='copyref'){navigator.clipboard.writeText(b.dataset.v);toast('Copied')}
  if(a==='coins'){const r=await promptBox('Adjust coins','Enter a number (negative removes coins)','10');const n=parseInt(r&&r.v);if(n){await updateDoc(doc(db,'users',id),{coins:increment(n)});S.uMap[id].coins=(S.uMap[id].coins||0)+n;toast('Coins updated');openUser(id)}}
  if(a==='ban'){const r=await confirmBox(b.dataset.v==='1'?'Ban this user?':'Unban this user?','This takes effect the next time they open the app.');if(r){await updateDoc(doc(db,'users',id),{banned:b.dataset.v==='1'});S.uMap[id].banned=b.dataset.v==='1';toast('Done');openUser(id)}}
  if(a==='chat'){const cd=await getDoc(doc(db,'users',b.dataset.u,'chats',id));const lg=cd.exists()?(cd.data().log||[]):[];let h=lg.map(m=>`<div class="m ${m.r==='u'?'u2':''}">${esc(m.t)}</div>`).join('');
   if(!h){const s=await getDocs(query(collection(db,'users',b.dataset.u,'chats',id,'msgs'),orderBy('t','asc'),limit(200)));h=s.docs.map(d=>`<div class="m ${d.data().role==='user'?'u2':''}">${esc(d.data().text)}</div>`).join('')}
   $('#chatbox').innerHTML=`<div class="card" style="max-height:340px;overflow:auto;margin:10px 0">${h||'<span style="color:var(--m)">Empty</span>'}</div>`}
- if(a==='approve'){const o=S.orders.find(x=>x.id===id);if(await confirmBox('Approve order?',`Add ${o.coins} coins to ${nm(S.uMap[o.uid])||o.email}.`)){await updateDoc(doc(db,'users',o.uid),{coins:increment(Number(o.coins))});await updateDoc(doc(db,'orders',id),{status:'approved'});o.status='approved';toast('Order approved');V.orders()}}
+ if(a==='approve'){const o=S.orders.find(x=>x.id===id);const dup=S.orders.filter(x=>x.id!==id&&x.status==='approved'&&(x.txRef||'').trim().toLowerCase()===(o.txRef||'').trim().toLowerCase()).length;if(await confirmBox('Approve order?',`Add ${o.coins} coins (${o.price}) to ${nm(S.uMap[o.uid])||o.email}. Make sure the payment really arrived.`+(dup?' WARNING: this reference was already used in an approved order!':''))){await updateDoc(doc(db,'users',o.uid),{coins:increment(Number(o.coins))});await updateDoc(doc(db,'orders',id),{status:'approved'});o.status='approved';toast('Order approved');V.orders()}}
  if(a==='reject'){if(await confirmBox('Reject order?','The customer will not receive coins.')){await updateDoc(doc(db,'orders',id),{status:'rejected'});S.orders.find(x=>x.id===id).status='rejected';V.orders()}}
  if(a==='feat'){await updateDoc(doc(db,'characters',id),{featured:b.dataset.v==='1'});S.chars.find(c=>c.id===id).featured=b.dataset.v==='1';V.characters()}
  if(a==='hide'){await updateDoc(doc(db,'characters',id),{public:b.dataset.v==='1'});const c=S.chars.find(c=>c.id===id);if(c)c.public=b.dataset.v==='1';toast('Updated');if(cur==='characters')V.characters()}

@@ -9,9 +9,12 @@ import 'config.dart';
 import 'daily.dart';
 import 'me_screens.dart';
 import 'quests.dart';
+import 'shop.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'util.dart';
+
+export 'shop.dart' show StoreScreen;
 
 Future<void> showPersonaEditor(BuildContext context, Map<String, dynamic> d) async {
   final n = TextEditingController(text: (d['pname'] ?? '').toString()), a = TextEditingController(text: (d['pdesc'] ?? '').toString());
@@ -207,47 +210,4 @@ class _ProfileS extends State<Profile> {
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(i, color: kLav), const SizedBox(width: 10), Text(t, style: const TextStyle(color: kLav, fontWeight: FontWeight.w800, fontSize: 16))]))),
         if (tag != null) Positioned(top: -6, right: 0, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(4)), child: Text(tag, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900)))),
       ]);
-}
-
-class StoreScreen extends StatelessWidget {
-  const StoreScreen({super.key});
-
-  Future<void> buy(BuildContext c, Map p) async {
-    final ctl = TextEditingController();
-    final ref = await showDialog<String>(context: c, builder: (_) => AlertDialog(
-      title: Text('${p['coins']} coins – ${p['price']}'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('Send the payment using the instructions on the previous screen, then paste your transaction ID / reference here.'),
-        TextField(controller: ctl, decoration: const InputDecoration(labelText: 'Transaction ID / reference')),
-      ]),
-      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('Submit'))],
-    ));
-    if (ref == null || ref.isEmpty) return;
-    await fs.collection('orders').add({'uid': uid, 'email': FirebaseAuth.instance.currentUser?.email ?? '',
-      'coins': p['coins'], 'price': p['price'], 'usd': p['usd'] ?? 0, 'txRef': ref, 'status': 'pending', 'createdAt': FieldValue.serverTimestamp()});
-    Log.e('order', {'coins': p['coins']});
-    if (c.mounted) snack(c, 'Order received! Coins are added after verification (usually within a few hours).');
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Get coins 🪙')),
-        body: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          future: fs.collection('config').doc('store').get(),
-          builder: (c, s) {
-            if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-            final d = s.data?.data();
-            if (d == null) return const Center(child: Text('Store is not configured yet.'));
-            final packs = (d['packs'] as List? ?? []).cast<Map>();
-            return ListView(padding: const EdgeInsets.all(16), children: [
-              Card(child: Padding(padding: const EdgeInsets.all(14), child: Text((d['info'] ?? '').toString()))),
-              for (final p in packs)
-                ListTile(leading: const Text('🪙', style: TextStyle(fontSize: 28)), title: Text('${p['coins']} coins'),
-                    trailing: FilledButton(onPressed: () => buy(context, p), child: Text('${p['price']}'))),
-              const Padding(padding: EdgeInsets.all(12), child: Text('Free ways: daily bonus and inviting friends.', style: TextStyle(color: Colors.white54))),
-            ]);
-          },
-        ),
-      );
 }

@@ -58,3 +58,13 @@ if 'TTS_SERVICE' not in s:
     s=s.replace('<application','<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>\n    <application',1)
 open(p,'w').write(s)
 PY
+
+# --- Velvora branding: launcher icon, splash screen, in-app logo ---
+cp -r android_res/. android/app/src/main/res/
+python3 - <<'PY'
+import re
+s = open('pubspec.yaml').read()
+if 'assets/logo.png' not in s:
+    s = re.sub(r'^flutter:\s*$', 'flutter:\n  assets:\n    - assets/logo.png', s, count=1, flags=re.M)
+    open('pubspec.yaml', 'w').write(s)
+PY

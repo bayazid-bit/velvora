@@ -99,7 +99,7 @@ class _LS extends State<LoginScreen> {
             child: SingleChildScrollView(
               child: Column(children: [
                 const SizedBox(height: 30),
-                const Pulse(child: Text('💋', style: TextStyle(fontSize: 70))),
+                Pulse(child: ClipRRect(borderRadius: BorderRadius.circular(26), child: Image.asset('assets/logo.png', width: 112, height: 112, errorBuilder: (_, __, ___) => const Text('💋', style: TextStyle(fontSize: 70))))),
                 gradText(appName, 48),
                 const SizedBox(height: 6),
                 const Text('Your fantasy. Your rules.\nAI companions who never say no to a chat.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 15)),

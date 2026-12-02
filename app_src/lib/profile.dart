@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'applock.dart';
 import 'config.dart';
 import 'daily.dart';
@@ -12,6 +13,7 @@ import 'quests.dart';
 import 'shop.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'uploads.dart';
 import 'util.dart';
 
 export 'shop.dart' show StoreScreen;
@@ -46,6 +48,22 @@ class _ProfileS extends State<Profile> {
     super.initState();
     SharedPreferences.getInstance().then((p) { if (mounted) setState(() => lang = p.getString('lang') ?? 'English'); });
     fs.collection('characters').where('owner', isEqualTo: uid).count().get().then((r) { if (mounted) setState(() => myChars = r.count ?? 0); }).catchError((_) {});
+  }
+
+  Future<void> changePhoto(Map<String, dynamic> d) async {
+    final act = await showModalBottomSheet<String>(context: context, backgroundColor: kCard, builder: (_) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Padding(padding: EdgeInsets.all(16), child: Text('Profile photo', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+      ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(context, 'pick')),
+      if (d['photo'] != null) ListTile(leading: const Icon(Icons.restore), title: const Text('Use my Google photo again'), onTap: () => Navigator.pop(context, 'reset')),
+    ])));
+    if (act == 'pick') {
+      final url = await pickAndUpload(context, kind: 'avatar');
+      if (url != null) {
+        try { await fs.collection('users').doc(uid).update({'photo': url}); if (mounted) snack(context, 'Profile photo updated ✨'); }
+        catch (e) { if (mounted) snack(context, 'Could not save: $e'); }
+      }
+    }
+    if (act == 'reset') { try { await fs.collection('users').doc(uid).update({'photo': FieldValue.delete()}); } catch (_) {} }
   }
 
   Future<void> claimRefs() async {
@@ -144,7 +162,7 @@ class _ProfileS extends State<Profile> {
         valueListenable: UserStore.data,
         builder: (c, d, _) {
           if (d == null) return const Center(child: CircularProgressIndicator());
-          final photo = FirebaseAuth.instance.currentUser?.photoURL;
+          final photo = (d['photo'] ?? FirebaseAuth.instance.currentUser?.photoURL)?.toString();
           final msgs = ((d['msgCount'] ?? 0) as num).toInt(), streak = ((d['streak'] ?? 0) as num).toInt(), coins = ((d['coins'] ?? 0) as num).toInt();
           final name = (d['pname'] ?? '').toString().isNotEmpty ? d['pname'] : (d['name'] ?? 'You');
           return SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 24), children: [
@@ -158,8 +176,11 @@ class _ProfileS extends State<Profile> {
               decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1760), kCard])),
               child: Column(children: [
                 Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 12), child: Row(children: [
-                  Container(padding: const EdgeInsets.all(3), decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [kPink, Color(0xFF29D3FF)]), boxShadow: [BoxShadow(color: Color(0x88FF3FA4), blurRadius: 18)]),
-                    child: CircleAvatar(radius: 38, backgroundColor: kCard2, backgroundImage: photo != null ? NetworkImage(photo) : null, child: photo == null ? const Icon(Icons.person, size: 36) : null)),
+                  GestureDetector(onTap: () => changePhoto(d), child: Stack(children: [
+                    Container(padding: const EdgeInsets.all(3), decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [kPink, Color(0xFF29D3FF)]), boxShadow: [BoxShadow(color: Color(0x88FF3FA4), blurRadius: 18)]),
+                      child: CircleAvatar(radius: 38, backgroundColor: kCard2, backgroundImage: photo != null ? CachedNetworkImageProvider(photo) : null, child: photo == null ? const Icon(Icons.person, size: 36) : null)),
+                    Positioned(right: 0, bottom: 0, child: Container(padding: const EdgeInsets.all(6), decoration: BoxDecoration(color: kPink, shape: BoxShape.circle, border: Border.all(color: kBg, width: 2)), child: const Icon(Icons.camera_alt, size: 15, color: Colors.white))),
+                  ])),
                   const SizedBox(width: 16),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('${d['badge'] ?? ''} $name'.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),

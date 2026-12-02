@@ -180,7 +180,7 @@ code.k{background:#0a082e;border:1px solid var(--bd);padding:2px 7px;border-radi
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 <script>
-const REPO='bayazid-bit/velvora', APK='https://github.com/'+REPO+'/releases/latest/download/velvora.apk', VT_ENABLED=true;
+const REPO='bayazid-bit/velvora', APK='https://github.com/'+REPO+'/releases/latest/download/velvora.apk', VT_ENABLED=false;
 const $=s=>document.querySelector(s), ua=navigator.userAgent;
 const isAndroid=/Android/i.test(ua), isIOS=/iPhone|iPad|iPod/i.test(ua);
 $('#yr').textContent=new Date().getFullYear();
@@ -204,8 +204,17 @@ fetch('https://api.github.com/repos/'+REPO+'/releases/latest',{headers:{Accept:'
     else $('#sha').textContent='Not shown for this release. See the release page on GitHub.';
   } else { $('#size').textContent='Size: see release page'; $('#sha').textContent='Release is being prepared.'; }
 }).catch(()=>{ $('#size').textContent='Size: see release page'; $('#date').textContent='Updated: see release page'; $('#sha').textContent='Could not load. Open the release page on GitHub to see the fingerprint.'; });
-// real screenshots: put files in site/shots/1.jpg … 6.jpg (the section stays hidden when none exist)
-let ok=0;for(let i=1;i<=6;i++){const im=new Image();im.alt='Velvora screenshot '+i;im.loading='lazy';im.onload=()=>{ok++;$('#shotlist').appendChild(im);$('#shots').hidden=false};im.src='/shots/'+i+'.jpg'}
+// Screenshots: run  python3 tools/shots.py <your png/jpg files>  then deploy. The section stays hidden when there are none.
+(async()=>{
+  let list=[];
+  try{const r=await fetch('/shots/list.json?'+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();if(Array.isArray(j))list=j.map(n=>'/shots/'+n)}}catch(e){}
+  if(!list.length){ // fallback: look for 1.jpg, 2.png, ...
+    for(let i=1;i<=8;i++){for(const x of['jpg','jpeg','png','webp']){const u='/shots/'+i+'.'+x;
+      try{const r=await fetch(u,{method:'HEAD'});if(r.ok&&/^image\//.test(r.headers.get('content-type')||'')){list.push(u);break}}catch(e){}}}
+  }
+  list.forEach(u=>{const im=document.createElement('img');im.alt='Velvora screenshot';im.decoding='async';
+    im.onload=()=>{$('#shots').hidden=false};im.onerror=()=>im.remove();im.src=u;$('#shotlist').appendChild(im)});
+})();
 </script>
 </body>
 </html>

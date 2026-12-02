@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'config.dart';
 import 'store.dart';
+import 'uploads.dart';
 import 'util.dart';
 
 class CreateScreen extends StatefulWidget {
@@ -21,6 +22,7 @@ class _CrS extends State<CreateScreen> {
   int color = 0xFFE91E63, seed = Random().nextInt(99999);
   bool nsfw = false, pub = true, busy = false, preview = false, writing = false;
   final idea = TextEditingController();
+  String? uploaded;
   final tags = <String>{};
   static const emojis = ['💋', '🌙', '🔥', '🦊', '🐱', '😈', '👑', '🌸', '🎮', '🧠', '💫', '🍷'];
   static const colors = [0xFFE91E63, 0xFF9C27B0, 0xFF3F51B5, 0xFF009688, 0xFFFF5722, 0xFF795548];
@@ -46,9 +48,9 @@ class _CrS extends State<CreateScreen> {
       await fs.collection('characters').add({
         'name': name.text.trim(), 'tagline': tag.text.trim().isEmpty ? 'A new companion' : tag.text.trim(),
         'persona': persona.text.trim(), 'greeting': greet.text.trim().isEmpty ? 'Hi, I am ${name.text.trim()} 💫' : greet.text.trim(),
-        'emoji': emoji, 'color': color, 'nsfw': nsfw, 'public': pub, 'age': a, 'tags': tags.toList(),
+        'emoji': emoji, 'color': color, 'nsfw': nsfw, 'public': uploaded != null ? false : pub, 'age': a, 'tags': tags.toList(),
         'gender': gender == 'woman' ? 'Female' : gender == 'man' ? 'Male' : 'Non-binary',
-        'img': preview ? imgUrl : '', 'owner': uid, 'ownerName': FirebaseAuth.instance.currentUser?.displayName ?? '',
+        'img': uploaded ?? (preview ? imgUrl : ''), 'needsReview': uploaded != null, 'owner': uid, 'ownerName': FirebaseAuth.instance.currentUser?.displayName ?? '',
         'createdAt': FieldValue.serverTimestamp(),
       });
       Log.e('create_char'); invalidatePublicChars();
@@ -57,6 +59,16 @@ class _CrS extends State<CreateScreen> {
       if (mounted) snack(context, 'Could not save. Try again.');
     }
     if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> uploadPhoto() async {
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Upload a portrait'),
+      content: const Text('You confirm that the picture shows an ADULT (18+) fictional, illustrated or AI-generated character, or an adult who gave you permission. No minors, no real people without consent, nothing illegal.\n\nCharacters with your own photo are checked by our team before they appear in Discover. You can use the character yourself right away.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('I confirm, choose photo'))]));
+    if (ok != true || !mounted) return;
+    final url = await pickAndUpload(context, kind: 'char');
+    if (url != null && mounted) setState(() { uploaded = url; preview = false; });
   }
 
   Future<void> aiWrite() async {
@@ -90,7 +102,7 @@ class _CrS extends State<CreateScreen> {
         appBar: AppBar(title: const Text('Create your companion')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           Container(padding: const EdgeInsets.all(12), margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0x33FF2D75), Color(0x338E2DE2)])),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0x33FF3FA4), Color(0x338E2DE2)])),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('✨ Write it for me', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(height: 8),
@@ -114,6 +126,17 @@ class _CrS extends State<CreateScreen> {
             const SizedBox(width: 10),
             if (preview) TextButton(onPressed: () => setState(() => preview = false), child: const Text('Remove')),
           ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            OutlinedButton.icon(onPressed: uploadPhoto, icon: const Icon(Icons.upload), label: Text(uploaded == null ? 'Upload your own photo' : 'Change photo')),
+            const SizedBox(width: 10),
+            if (uploaded != null) TextButton(onPressed: () => setState(() => uploaded = null), child: const Text('Remove')),
+          ]),
+          if (uploaded != null) Padding(padding: const EdgeInsets.only(top: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.network(uploaded!, height: 320, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(height: 80, child: Center(child: Text('Preview unavailable'))))),
+            const SizedBox(height: 6),
+            const Text('🕒 Waiting-for-review character: it stays private until approved.', style: TextStyle(fontSize: 12, color: Colors.amber)),
+          ])),
           if (preview) Padding(padding: const EdgeInsets.only(top: 10), child: ClipRRect(borderRadius: BorderRadius.circular(18),
               child: Image.network(imgUrl, height: 320, fit: BoxFit.cover,
                   loadingBuilder: (c, w, p) => p == null ? w : const SizedBox(height: 320, child: Center(child: Text('Painting your companion… (can take ~20s)'))),

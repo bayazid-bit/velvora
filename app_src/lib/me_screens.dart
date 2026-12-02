@@ -24,7 +24,7 @@ class _MCS extends State<MyCharsScreen> {
           if (docs.isEmpty) return const Center(child: Text('You have not created a character yet.\nTap the + button to make one ✨', textAlign: TextAlign.center, style: TextStyle(color: kLav)));
           return ListView(children: [for (final d in docs) ListTile(
             leading: CircleAvatar(radius: 26, backgroundColor: kCard2, child: ClipOval(child: SizedBox(width: 52, height: 52, child: CharImg(Char.fromMap(d.id, d.data()))))),
-            title: Text(d.data()['name'] ?? ''), subtitle: Text(d.data()['public'] == true ? 'Public' : 'Hidden / private', style: const TextStyle(color: kLav)),
+            title: Text(d.data()['name'] ?? ''), subtitle: Text(d.data()['needsReview'] == true ? '🕒 Waiting for review (private until approved)' : d.data()['public'] == true ? 'Public' : 'Hidden / private', style: const TextStyle(color: kLav)),
             trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
               try { await d.reference.delete(); invalidatePublicChars(); setState(() { f = fs.collection('characters').where('owner', isEqualTo: uid).get(); }); } catch (_) {}
             }),

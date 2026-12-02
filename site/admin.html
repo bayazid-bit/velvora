@@ -53,7 +53,8 @@ input[type=color]{padding:2px;height:38px;width:60px}input[type=checkbox]{width:
 </div>
 <div id="drawer"></div><div id="modal"><div class="mbox" id="mbox"></div></div><div id="toasts"></div>
 <script type="module">
-import cfg,{adminEmail} from './fbconfig.js';
+import * as FB from './fbconfig.js';
+const cfg=FB.default,adminEmail=FB.adminEmail,workerUrl=FB.workerUrl||'';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,signInWithPopup,GoogleAuthProvider,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getFirestore,collection,getDocs,getDoc,doc,query,orderBy,limit,where,updateDoc,deleteDoc,setDoc,increment,getCountFromServer} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -70,12 +71,10 @@ const lastDays=n=>{const o=[];for(let i=n-1;i>=0;i--){const d=new Date();d.setHo
 const money=n=>'$'+(Math.round(n*100)/100).toLocaleString();
 const DEF_PACKS=[{coins:150,price:'$2.99',usd:2.99,badge:''},{coins:500,price:'$7.99',usd:7.99,badge:'POPULAR'},{coins:1200,price:'$14.99',usd:14.99,badge:'BEST VALUE'},{coins:3000,price:'$29.99',usd:29.99,badge:''}];
 const DEF_METHODS=[
- {id:'binance_pay',emoji:'🟡',name:'Binance Pay',type:'crypto',network:'Binance Pay ID',address:'PASTE-YOUR-BINANCE-PAY-ID',explorer:'',note:'Zero fee. Open Binance > Pay > Send, enter this ID and send the exact USDT amount. Paste the order ID here.',enabled:true},
- {id:'binance_gift_card',emoji:'🎁',name:'Binance Gift Card',type:'giftcode',network:'Binance Gift Card (USDT)',address:'',explorer:'',note:'In the Binance app go to Gift Card > Create, choose USDT, enter the exact pack price, then paste the code below.',enabled:true},
- {id:'usdt_bep20',emoji:'💵',name:'USDT (BEP20)',type:'crypto',network:'BNB Smart Chain (BEP20)',address:'PASTE-YOUR-BSC-ADDRESS',explorer:'https://bscscan.com/tx/{tx}',note:'Low network fee. Send only USDT on the BEP20 network.',enabled:true},
- {id:'usdt_trc20',emoji:'💵',name:'USDT (TRC20)',type:'crypto',network:'TRON (TRC20)',address:'PASTE-YOUR-TRON-ADDRESS',explorer:'https://tronscan.org/#/transaction/{tx}',note:'Network fee is about 1 USD. Send only USDT on the TRC20 network.',enabled:true},
- {id:'bitcoin',emoji:'₿',name:'Bitcoin',type:'crypto',network:'Bitcoin',address:'PASTE-YOUR-BTC-ADDRESS',explorer:'https://mempool.space/tx/{tx}',note:'Fees vary. Best for bigger packs.',enabled:false},
- {id:'litecoin',emoji:'Ł',name:'Litecoin',type:'crypto',network:'Litecoin',address:'PASTE-YOUR-LTC-ADDRESS',explorer:'https://litecoinspace.org/tx/{tx}',note:'Low fee and fast.',enabled:false},
+ {id:'usdt_bep20',emoji:'💵',name:'USDT (BEP20)',type:'crypto',network:'BNB Smart Chain (BEP20)',address:'PASTE-YOUR-BSC-ADDRESS',explorer:'https://bscscan.com/tx/{tx}',note:'Open your wallet or exchange app, choose Send, pick USDT and the BEP20 (BNB Smart Chain) network, paste the address above and send the exact amount. The network fee is usually under 0.30 USD.',enabled:true},
+ {id:'usdt_trc20',emoji:'💵',name:'USDT (TRC20)',type:'crypto',network:'TRON (TRC20)',address:'PASTE-YOUR-TRON-ADDRESS',explorer:'https://tronscan.org/#/transaction/{tx}',note:'Open your wallet or exchange app, choose Send, pick USDT and the TRON (TRC20) network, paste the address above and send the exact amount. The network fee is about 1 USD.',enabled:true},
+ {id:'litecoin',emoji:'Ł',name:'Litecoin (LTC)',type:'crypto',network:'Litecoin',address:'PASTE-YOUR-LTC-ADDRESS',explorer:'https://litecoinspace.org/tx/{tx}',note:'Send the pack price in LTC at the current price. Fees are tiny. Paste the transaction hash below.',enabled:false},
+ {id:'bitcoin',emoji:'₿',name:'Bitcoin (BTC)',type:'crypto',network:'Bitcoin',address:'PASTE-YOUR-BTC-ADDRESS',explorer:'https://mempool.space/tx/{tx}',note:'Send the pack price in BTC at the current price. Fees vary, best for bigger packs.',enabled:false},
  {id:'mobile_wallet',emoji:'📱',name:'bKash / Nagad (Send Money)',type:'wallet',network:'Mobile wallet',address:'PASTE-YOUR-NUMBER',explorer:'',note:'Send Money to this number and paste the TrxID.',enabled:false}];
 const S={users:[],events:[],orders:[],chars:[],uMap:{},t:0,upage:1,ufilter:'all',uq:'',usort:'createdAt',otab:'pending',rtab:'report'};
 let charts=[],timer=null,cur='dashboard';
@@ -199,9 +198,14 @@ async orders(){
  <td>${o.status==='pending'?`<button class="btn sm" data-a="approve" data-id="${esc(o.id)}">Approve</button> <button class="btn d sm" data-a="reject" data-id="${esc(o.id)}">Reject</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nothing here</td></tr>'}</table></div></div>`},
 async characters(){
  await ensureUsers(S.chars.map(c=>c.owner));
- $('#view').innerHTML=`<h2>Characters</h2><div class="sub">${S.chars.length} user-made characters (the 10 built-in ones are in the app)</div><div class="chr">${S.chars.map(c=>`<div class="card">${c.img?`<img referrerpolicy="no-referrer" src="${esc(c.img)}">`:`<div class="ph">${esc(c.emoji||'🎭')}</div>`}<div class="in"><b>${esc(c.name)}</b> ${c.nsfw?'<span class="badge r">18+</span>':''}${c.public?'':'<span class="badge">hidden</span>'}${c.featured?'<span class="badge g">featured</span>':''}
- <div style="color:var(--m);font-size:12px;margin:4px 0 8px">${esc(String(c.tagline||'').slice(0,70))}<br>by ${esc(nm(S.uMap[c.owner]))} · ${esc(S.uMap[c.owner]?.email||'')}</div>
- <button class="btn g sm" data-a="feat" data-id="${esc(c.id)}" data-v="${c.featured?0:1}">${c.featured?'Unfeature':'Feature'}</button> <button class="btn g sm" data-a="hide" data-id="${esc(c.id)}" data-v="${c.public?0:1}">${c.public?'Hide':'Unhide'}</button> <button class="btn d sm" data-a="delchar" data-id="${esc(c.id)}">Delete</button></div></div>`).join('')||'<div class="empty">No user-made characters yet</div>'}</div>`},
+ const pend=S.chars.filter(c=>c.needsReview),rest=S.chars.filter(c=>!c.needsReview);
+ const card=c=>`<div class="card" ${c.needsReview?'style="border-color:var(--y)"':''}>${c.img?`<img referrerpolicy="no-referrer" src="${esc(c.img)}" loading="lazy">`:`<div class="ph">${esc(c.emoji||'🎭')}</div>`}<div class="in"><b>${esc(c.name)}</b> ${c.needsReview?'<span class="badge y">Needs review</span>':''}${c.nsfw?'<span class="badge r">18+</span>':''}${c.public?'':'<span class="badge">hidden</span>'}${c.featured?'<span class="badge g">featured</span>':''}
+ <div style="color:var(--m);font-size:12px;margin:4px 0 8px">${esc(String(c.tagline||'').slice(0,70))}<br>by ${esc(nm(S.uMap[c.owner]))} · ${esc(S.uMap[c.owner]?.email||'')} · age ${esc(c.age||'?')}</div>
+ ${c.needsReview?`<button class="btn sm" data-a="approve_c" data-id="${esc(c.id)}">✓ Approve</button> <button class="btn d sm" data-a="delchar" data-id="${esc(c.id)}">Reject & delete</button>`:
+ `<button class="btn g sm" data-a="feat" data-id="${esc(c.id)}" data-v="${c.featured?0:1}">${c.featured?'Unfeature':'Feature'}</button> <button class="btn g sm" data-a="hide" data-id="${esc(c.id)}" data-v="${c.public?0:1}">${c.public?'Hide':'Unhide'}</button> <button class="btn d sm" data-a="delchar" data-id="${esc(c.id)}">Delete</button>`}</div></div>`;
+ $('#view').innerHTML=`<h2>Characters</h2><div class="sub">${S.chars.length} user-made characters (the 10 built-in ones live in the app)</div>
+ ${pend.length?`<h3 style="color:var(--y)">🕒 Waiting for review (${pend.length})</h3><div class="sub">Characters with a user-uploaded photo stay private until you approve them. Check that the picture shows an adult and nothing illegal.</div><div class="chr">${pend.map(card).join('')}</div><h3 style="margin-top:26px">Published & other</h3>`:''}
+ <div class="chr">${rest.map(card).join('')||'<div class="empty">No other user-made characters yet</div>'}</div>`},
 async reports(){
  const s=await getDocs(query(collection(db,'events'),where('type','==',S.rtab),limit(100)));const arr=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(dt(b.t)||0)-(dt(a.t)||0));await ensureUsers(arr.map(x=>x.uid));
  $('#view').innerHTML=`<h2>Reports & feedback</h2><div class="sub">What your users flag or tell you</div><div class="tabs"><button data-rt="report" class="${S.rtab==='report'?'on':''}">🚩 Character reports</button><button data-rt="feedback" class="${S.rtab==='feedback'?'on':''}">💬 Feedback</button></div>
@@ -229,8 +233,8 @@ async store(){
  <div class="grid g2"><div class="card"><h3>💰 Coin packs <span><button class="btn g sm" id="recp">Load recommended prices</button> <button class="btn g sm" id="addp">+ Add</button></span></h3><div id="pl">${packs.map(prow).join('')}</div>
  <p style="color:var(--m);font-size:12px">Tip: keep the price label and USD value the same. The USD value feeds your revenue charts.</p></div>
  <div class="card"><h3>📝 Notes shown at the bottom of the store</h3><textarea id="info" rows="4">${esc(x.info||'Payments are verified manually. Keep your payment reference until your coins arrive.')}</textarea><br><br><label>Typical verification time<input id="eta" value="${esc(x.eta||'a few hours')}"></label></div></div>
- <div class="card" style="margin-top:14px"><h3>💳 Payment methods <button class="btn g sm" id="addm">+ Add method</button></h3><div id="ml">${methods.map(mrow).join('')}</div></div><br><button class="btn" id="savestore">Save store</button>`;
- $('#addp').onclick=()=>$('#pl').insertAdjacentHTML('beforeend',prow({}));$('#addm').onclick=()=>$('#ml').insertAdjacentHTML('beforeend',mrow({type:'crypto',enabled:true}));
+ <div class="card" style="margin-top:14px"><h3>💳 Payment methods <button class="btn g sm" id="recm">Reset to recommended</button> <button class="btn g sm" id="addm">+ Add method</button></h3><div id="ml">${methods.map(mrow).join('')}</div></div><br><button class="btn" id="savestore">Save store</button>`;
+ $('#addp').onclick=()=>$('#pl').insertAdjacentHTML('beforeend',prow({}));$('#recm').onclick=()=>{$('#ml').innerHTML=DEF_METHODS.map(mrow).join('')};$('#addm').onclick=()=>$('#ml').insertAdjacentHTML('beforeend',mrow({type:'crypto',enabled:true}));
  $('#recp').onclick=()=>{$('#pl').innerHTML=DEF_PACKS.map(prow).join('')};
  $('#view').onclick=async e=>{if(e.target.dataset.rm!==undefined){(e.target.closest('.mr')||e.target.closest('.ed')).remove();return}
   if(e.target.id==='savestore'){
@@ -272,7 +276,8 @@ document.body.addEventListener('click',async e=>{
  if(a==='reject'){if(await confirmBox('Reject order?','The customer will not receive coins.')){await updateDoc(doc(db,'orders',id),{status:'rejected'});S.orders.find(x=>x.id===id).status='rejected';V.orders()}}
  if(a==='feat'){await updateDoc(doc(db,'characters',id),{featured:b.dataset.v==='1'});S.chars.find(c=>c.id===id).featured=b.dataset.v==='1';V.characters()}
  if(a==='hide'){await updateDoc(doc(db,'characters',id),{public:b.dataset.v==='1'});const c=S.chars.find(c=>c.id===id);if(c)c.public=b.dataset.v==='1';toast('Updated');if(cur==='characters')V.characters()}
- if(a==='delchar'){if(await confirmBox('Delete character?','This cannot be undone.')){await deleteDoc(doc(db,'characters',id));S.chars=S.chars.filter(c=>c.id!==id);V.characters()}}
+ if(a==='approve_c'){await updateDoc(doc(db,'characters',id),{public:true,needsReview:false});const c0=S.chars.find(c=>c.id===id);if(c0){c0.public=true;c0.needsReview=false}toast('Approved and published');V.characters()}
+ if(a==='delchar'){if(await confirmBox('Delete character?','The character and its uploaded photo will be removed.')){const c1=S.chars.find(c=>c.id===id);await delImage(c1&&c1.img);await deleteDoc(doc(db,'characters',id));S.chars=S.chars.filter(c=>c.id!==id);V.characters()}}
  }catch(err){toast(err.message,1)}
 });
 </script></body></html>

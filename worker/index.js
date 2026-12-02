@@ -66,9 +66,65 @@ function plan(env, nsfw, sys, msgs) {
   return [...fast, ...orOK];
 }
 
+
+// ---------- image storage in Cloudflare KV (free, no card) ----------
+const upHits = new Map();
+const imgJson = (o, st = 200, h = {}) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json', ...h } });
+
+async function handleUpload(req, env, url, cors) {
+  let pl;
+  try { pl = await verify((req.headers.get('Authorization') || '').replace('Bearer ', ''), env); }
+  catch (e) { return imgJson({ error: 'unauthorized' }, 401, cors); }
+  if (!env.IMG) return imgJson({ error: 'storage not configured' }, 501, cors);
+  const now = Date.now();
+  const arr = (upHits.get(pl.sub) || []).filter(t => now - t < 3600000);
+  if (arr.length >= 8) return imgJson({ error: 'limit' }, 429, cors);
+  arr.push(now); upHits.set(pl.sub, arr);
+  const buf = await req.arrayBuffer();
+  if (buf.byteLength < 500 || buf.byteLength > 900 * 1024) return imgJson({ error: 'size' }, 413, cors);
+  const u = new Uint8Array(buf); let ct = null;
+  if (u[0] === 0xFF && u[1] === 0xD8 && u[2] === 0xFF) ct = 'image/jpeg';
+  else if (u[0] === 0x89 && u[1] === 0x50 && u[2] === 0x4E && u[3] === 0x47) ct = 'image/png';
+  else if (u[0] === 0x52 && u[1] === 0x49 && u[2] === 0x46 && u[3] === 0x46 && u[8] === 0x57 && u[9] === 0x45) ct = 'image/webp';
+  if (!ct) return imgJson({ error: 'type' }, 415, cors);
+  const kind = url.searchParams.get('kind') === 'avatar' ? 'avatar' : 'char';
+  const key = kind === 'avatar' ? 'a-' + pl.sub : 'c-' + pl.sub.slice(0, 8) + '-' + crypto.randomUUID().replace(/-/g, '').slice(0, 10);
+  try { await env.IMG.put(key, buf, { metadata: { ct, uid: pl.sub, t: now, kind } }); }
+  catch (e) { return imgJson({ error: 'daily storage limit reached' }, 429, cors); }
+  return imgJson({ url: url.origin + '/pic/' + key + '?v=' + now }, 200, cors);
+}
+
+async function handlePic(req, env, ctx, url, cors) {
+  const key = url.pathname.slice(5);
+  if (!/^[A-Za-z0-9_-]{3,80}$/.test(key)) return new Response('bad key', { status: 400 });
+  if (!env.IMG) return new Response('storage not configured', { status: 501 });
+  if (req.method === 'DELETE') {
+    try {
+      const pl = await verify((req.headers.get('Authorization') || '').replace('Bearer ', ''), env);
+      if (pl.email !== env.ADMIN_EMAIL || !pl.email_verified) return new Response('forbidden', { status: 403, headers: cors });
+    } catch (e) { return new Response('unauthorized', { status: 401, headers: cors }); }
+    await env.IMG.delete(key);
+    return new Response('deleted', { headers: cors });
+  }
+  if (req.method !== 'GET') return new Response('method', { status: 405 });
+  const cacheKey = new Request(url.toString(), { method: 'GET' });
+  let res = await caches.default.match(cacheKey);
+  if (res) return res;
+  const { value, metadata } = await env.IMG.getWithMetadata(key, 'arrayBuffer');
+  if (!value) return new Response('not found', { status: 404 });
+  res = new Response(value, { headers: { 'Content-Type': (metadata && metadata.ct) || 'image/jpeg', 'Cache-Control': 'public, max-age=21600', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' } });
+  ctx.waitUntil(caches.default.put(cacheKey, res.clone()));
+  return res;
+}
+
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    const cors = { 'Access-Control-Allow-Origin': env.SITE || '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' };
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (url.pathname.startsWith('/pic/')) return handlePic(req, env, ctx, url, cors);
     if (req.method !== 'POST') return new Response('ok');
+    if (url.pathname === '/upload') return handleUpload(req, env, url, cors);
     let pl;
     try { pl = await verify((req.headers.get('Authorization') || '').replace('Bearer ', ''), env); }
     catch (e) { return json({ error: 'unauthorized' }, 401); }

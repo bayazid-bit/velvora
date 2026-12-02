@@ -7,7 +7,7 @@ service cloud.firestore {
     }
     function ownUpdate() {
       let d = request.resource.data; let o = resource.data;
-      return d.diff(o).affectedKeys().hasOnly(['coins','msgCount','lastDaily','lastSeen','claimRef','streak','pname','pdesc','unlock','lastQuest','questBase','badge'])
+      return d.diff(o).affectedKeys().hasOnly(['coins','msgCount','lastDaily','lastSeen','claimRef','streak','pname','pdesc','unlock','lastQuest','questBase','badge','photo'])
         && (d.msgCount == o.msgCount || d.msgCount == o.msgCount + 1)
         && (
           d.coins == o.coins
@@ -62,8 +62,11 @@ service cloud.firestore {
     }
     match /characters/{id} {
       allow read: if signedIn() && (resource.data.public == true || resource.data.owner == request.auth.uid || admin());
-      allow create: if signedIn() && request.resource.data.owner == request.auth.uid && request.resource.data.age >= 18;
-      allow update, delete: if admin() || resource.data.owner == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.owner == request.auth.uid && request.resource.data.age >= 18
+                    && (!request.resource.data.get('img', '').matches('.*/pic/.*') || request.resource.data.public == false);
+      allow update: if admin() || (resource.data.owner == request.auth.uid && request.resource.data.owner == resource.data.owner
+                    && (request.resource.data.public == resource.data.public || request.resource.data.public == false));
+      allow delete: if admin() || resource.data.owner == request.auth.uid;
     }
     match /events/{e} {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;

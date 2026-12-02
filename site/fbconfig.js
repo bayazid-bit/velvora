@@ -6,3 +6,5 @@ export default {
   projectId: 'velvora-101ed',
   appId: '1:226249742243:web:91e8600508d4784c982c16'
 };
+
+export const workerUrl = 'https://velvora-ai.velvora-alien.workers.dev';

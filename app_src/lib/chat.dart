@@ -274,7 +274,7 @@ class _CS extends State<ChatScreen> {
   String get myName => pname.isNotEmpty ? pname : (FirebaseAuth.instance.currentUser?.displayName ?? 'You').split(' ').first;
 
   Widget avatarFor(bool me) {
-    final photo = FirebaseAuth.instance.currentUser?.photoURL;
+    final photo = (UserStore.data.value?['photo'] ?? FirebaseAuth.instance.currentUser?.photoURL)?.toString();
     return CircleAvatar(radius: 16, backgroundColor: me ? kCard2 : ch.c,
         backgroundImage: me && photo != null ? NetworkImage(photo) : null,
         child: me ? (photo == null ? const Icon(Icons.person, size: 18) : null) : ClipOval(child: SizedBox(width: 32, height: 32, child: CharImg(ch))));

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +21,9 @@ import 'util.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorWidget.builder = (d) => Container(color: kBg, alignment: Alignment.center, padding: const EdgeInsets.all(24),
+      child: const Text('Something went wrong.\nPlease go back and try again.', textAlign: TextAlign.center, style: TextStyle(color: kLav, fontSize: 16, decoration: TextDecoration.none)));
+  FlutterError.onError = (d) { FlutterError.presentError(d); try { FirebaseAnalytics.instance.logEvent(name: 'app_error'); } catch (_) {} };
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const VelvoraApp());
 }
@@ -189,7 +193,7 @@ class _HomeS extends State<Home> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) { checkUpdate(context); maybeOnboard(context); });
+    WidgetsBinding.instance.addPostFrameCallback((_) { checkUpdate(context); maybeOnboard(context).then((_) { if (mounted) maybeWhatsNew(context); }); });
   }
 
   void go(int i) { setState(() { tab = i; built[i] = true; }); Log.e('tab', {'i': i}); }

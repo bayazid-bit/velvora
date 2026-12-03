@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'config.dart';
 import 'util.dart';
 
@@ -59,4 +60,24 @@ class _UpdState extends State<_UpdDlg> {
           if (!run) FilledButton(onPressed: start, child: const Text('Update now')),
         ],
       );
+}
+
+/// After an update, show the release notes once.
+Future<void> maybeWhatsNew(BuildContext ctx) async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    final cur = int.tryParse(info.buildNumber) ?? 0;
+    final p = await SharedPreferences.getInstance();
+    final seen = p.getInt('seen_build');
+    await p.setInt('seen_build', cur);
+    if (seen == null || seen >= cur) return;
+    final r = await http.get(Uri.parse('https://api.github.com/repos/$ghRepo/releases/tags/v$cur'), headers: {'Accept': 'application/vnd.github+json'}).timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200) return;
+    final notes = ((jsonDecode(r.body)['body'] ?? '') as String).replaceAll('[force]', '').trim();
+    if (notes.isEmpty || !ctx.mounted) return;
+    showDialog(context: ctx, builder: (_) => AlertDialog(
+      title: const Text("✨ What's new"),
+      content: SingleChildScrollView(child: Text(notes)),
+      actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Nice!'))]));
+  } catch (_) {}
 }

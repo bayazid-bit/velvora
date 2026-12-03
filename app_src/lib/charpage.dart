@@ -7,6 +7,7 @@ import 'characters.dart';
 import 'config.dart';
 import 'scenarios.dart';
 import 'chat.dart';
+import 'create.dart';
 import 'profile.dart';
 import 'util.dart';
 
@@ -123,7 +124,8 @@ class CharPage extends StatelessWidget {
           CustomScrollView(slivers: [
             SliverAppBar(
               expandedHeight: 460, pinned: true, backgroundColor: const Color(0xFF060521),
-              actions: [IconButton(icon: const Icon(Icons.ios_share), onPressed: () { Log.e('share'); Share.share('Chat with ${ch.name} on $appName 💋 $siteUrl'); }),
+              actions: [IconButton(icon: const Icon(Icons.auto_fix_high), tooltip: 'Remix this character', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CreateScreen(remix: ch)))),
+                IconButton(icon: const Icon(Icons.ios_share), onPressed: () { Log.e('share'); Share.share('Chat with ${ch.name} on $appName 💋 $siteUrl'); }),
                 StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                 stream: fs.collection('users').doc(uid).collection('favs').doc(ch.id).snapshots(),
                 builder: (c, s) {

@@ -10,6 +10,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'characters.dart';
+import 'daily.dart';
+import 'nudges.dart';
 import 'charpage.dart';
 import 'theme.dart';
 import 'config.dart';
@@ -130,23 +132,25 @@ class _CS extends State<ChatScreen> {
 
   String friendly(Object e) {
     final s = e.toString();
+    if (s.contains('402')) return 'You are out of coins. Spin the wheel, invite friends or get more coins.';
+    if (s.contains('403')) return 'This account is suspended.';
     if (s.contains('503')) return 'Servers are busy right now. Try again in a minute. No coin used.';
     if (s.contains('429')) return 'Slow down a little 😉 No coin used.';
     if (s.contains('TimeoutException')) return 'That took too long. Try again. No coin used.';
     return 'Failed: $e';
   }
 
-  Future<Map<String, dynamic>> ai(List<Msg> hist) async {
+  Future<Map<String, dynamic>> ai(List<Msg> hist, [String kind = 'msg']) async {
     final tok = await FirebaseAuth.instance.currentUser!.getIdToken();
     final h = hist.length > 20 ? hist.sublist(hist.length - 20) : hist;
     final r = await http.post(Uri.parse('$workerUrl/chat'),
         headers: {'Authorization': 'Bearer $tok', 'Content-Type': 'application/json'},
         body: jsonEncode({'name': ch.name, 'persona': ch.persona, 'nsfw': ch.nsfw, 'level': level, 'heat': heat, 'pname': pname, 'pdesc': pdesc,
-          'lang': lang, 'away': away, 'pins': pins, 'scene': scene,
+          'lang': lang, 'away': away, 'pins': pins, 'scene': scene, 'kind': kind,
           'messages': h.map((m) => {'role': m.role, 'text': m.text}).toList()})).timeout(const Duration(seconds: 70));
     if (r.statusCode != 200) throw Exception('server ${r.statusCode}');
     final j = jsonDecode(r.body) as Map<String, dynamic>;
-    return {'reply': (j['reply'] as String).trim(), 'sugg': ((j['suggestions'] as List?) ?? []).map((e) => e.toString()).toList()};
+    return {'charged': j['charged'] == true, 'reply': (j['reply'] as String).trim(), 'sugg': ((j['suggestions'] as List?) ?? []).map((e) => e.toString()).toList()};
   }
 
   Future<void> send([String? q, int cost = 1, int bonusXp = 0]) async {
@@ -156,15 +160,17 @@ class _CS extends State<ChatScreen> {
     setState(() { msgs.add(Msg('user', text)); busy = true; if (q == null) ctl.clear(); });
     toEnd();
     try {
-      final res = await ai(msgs);
+      final res = await ai(msgs, cost == 3 ? 'gift' : 'msg');
       final reply = res['reply'] as String;
+      final charged = res['charged'] == true;
       final add = 1 + bonusXp;
       final b = fs.batch();   // 2 writes per message: chat doc (history inside) + user doc (coins)
       b.set(chat, {...ch.toMap(), 'log': logOf([...msgs, Msg('assistant', reply)]), 'last': reply, 'heat': heat, 'scene': scene,
         'updated': FieldValue.serverTimestamp(), 'xp': FieldValue.increment(add)}, SetOptions(merge: true));
-      b.update(userRef, {'coins': FieldValue.increment(-cost), 'msgCount': FieldValue.increment(1), 'lastSeen': FieldValue.serverTimestamp()});
-      await b.commit();
+      if (!charged) b.update(userRef, {'coins': FieldValue.increment(-cost), 'msgCount': FieldValue.increment(1), 'lastSeen': FieldValue.serverTimestamp()});
+      try { await b.commit(); } catch (e) { if (!charged) rethrow; if (mounted) snack(context, 'Reply received, but your history could not be saved.'); }
       if (!mounted) return;
+      maybeInvitePrompt(context);
       final up = (xp + add) ~/ 15 > xp ~/ 15;
       setState(() {
         for (final m in msgs) { m.fresh = false; }
@@ -179,6 +185,7 @@ class _CS extends State<ChatScreen> {
       if (mounted) {
         setState(() { msgs.removeLast(); if (q == null) ctl.text = text; });
         snack(context, friendly(e));
+        if (e.toString().contains('402')) outOfCoins();
       }
     }
     if (mounted) setState(() => busy = false);
@@ -190,16 +197,17 @@ class _CS extends State<ChatScreen> {
     if (coins < 1) { outOfCoins(); return; }
     setState(() => busy = true);
     try {
-      final res = await ai(msgs.sublist(0, msgs.length - 1));
+      final res = await ai(msgs.sublist(0, msgs.length - 1), 'regen');
       final reply = res['reply'] as String;
+      final charged = res['charged'] == true;
       final tmp = [...msgs]; tmp.last = Msg('assistant', reply);
       final b = fs.batch();
       b.set(chat, {'log': logOf(tmp), 'last': reply, 'updated': FieldValue.serverTimestamp()}, SetOptions(merge: true));
-      b.update(userRef, {'coins': FieldValue.increment(-1), 'lastSeen': FieldValue.serverTimestamp()});
-      await b.commit();
+      if (!charged) b.update(userRef, {'coins': FieldValue.increment(-1), 'lastSeen': FieldValue.serverTimestamp()});
+      try { await b.commit(); } catch (e) { if (!charged) rethrow; }
       if (mounted) setState(() { msgs.last.text = reply; msgs.last.fresh = true; final sg = res['sugg'] as List<String>; sugg = sg.isNotEmpty ? sg : defaults; });
     } catch (e) {
-      if (mounted) snack(context, friendly(e));
+      if (mounted) { snack(context, friendly(e)); if (e.toString().contains('402')) outOfCoins(); }
     }
     if (mounted) setState(() => busy = false);
   }
@@ -311,6 +319,18 @@ class _CS extends State<ChatScreen> {
           InkWell(onTap: () async { setState(() => tip = false); (await SharedPreferences.getInstance()).setBool('tip_chat', true); }, child: const Padding(padding: EdgeInsets.all(6), child: Icon(Icons.close, size: 18))),
         ]));
 
+  Widget lowCoins() => Container(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 4), padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+        decoration: BoxDecoration(color: const Color(0x33FFB84D), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0x66FFB84D))),
+        child: Row(children: [
+          const Text('🪙', style: TextStyle(fontSize: 18)), const SizedBox(width: 8),
+          Expanded(child: Text(coins <= 0 ? 'You are out of coins.' : 'Only $coins coin${coins == 1 ? '' : 's'} left.', style: const TextStyle(fontSize: 13))),
+          TextButton(onPressed: () {
+            final d = UserStore.data.value;
+            if (d != null && dailyReady(d)) { claimDaily(context, d); } else { Navigator.push(context, MaterialPageRoute(builder: (_) => const StoreScreen())); }
+          }, child: Text(dailyReady(UserStore.data.value) ? 'Spin free 🎡' : 'Get coins')),
+        ]));
+
   Widget tool(IconData i, VoidCallback f) => InkWell(onTap: f, borderRadius: BorderRadius.circular(12), child: Container(
         width: 44, height: 40, decoration: BoxDecoration(color: kCard.withOpacity(0.85), borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)), child: Icon(i, color: kLav, size: 22)));
 
@@ -406,6 +426,7 @@ class _CS extends State<ChatScreen> {
                   ? const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(10), child: Dots()))
                   : bubble(msgs[i], i),
             )),
+            if (coins <= 3 && !loading) lowCoins(),
             if (!busy && !loading) SizedBox(height: 42, child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 300),
               child: ListView(key: ValueKey(sugg.join('|')), scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
@@ -425,7 +446,7 @@ class _CS extends State<ChatScreen> {
             SafeArea(child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
               child: Row(children: [
-                Expanded(child: TextField(controller: ctl, minLines: 1, maxLines: 4, textCapitalization: TextCapitalization.sentences,
+                Expanded(child: TextField(controller: ctl, minLines: 1, maxLines: 4, textCapitalization: TextCapitalization.sentences, inputFormatters: [LengthLimitingTextInputFormatter(1000)],
                     decoration: InputDecoration(hintText: 'Enter to send text.', hintStyle: const TextStyle(color: kLav), filled: true, fillColor: kBg.withOpacity(0.85),
                         prefixIcon: IconButton(onPressed: busy ? null : giftSheet, icon: const Text('🎁', style: TextStyle(fontSize: 20))),
                         suffixIcon: IconButton(onPressed: busy ? null : () => send(), icon: const Icon(Icons.send_rounded, color: kPink)),

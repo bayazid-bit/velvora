@@ -5,13 +5,15 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'characters.dart';
 import 'config.dart';
 import 'store.dart';
 import 'uploads.dart';
 import 'util.dart';
 
 class CreateScreen extends StatefulWidget {
-  const CreateScreen({super.key});
+  final Char? remix;
+  const CreateScreen({super.key, this.remix});
   @override State<CreateScreen> createState() => _CrS();
 }
 
@@ -59,6 +61,17 @@ class _CrS extends State<CreateScreen> {
       if (mounted) snack(context, 'Could not save. Try again.');
     }
     if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.remix;
+    if (r != null) {
+      name.text = '${r.name} (remix)'; tag.text = r.tagline; persona.text = r.persona; greet.text = r.greeting;
+      tags.addAll(r.tags.where((t) => allTags.contains(t))); nsfw = r.nsfw; emoji = r.emoji; color = r.color;
+      if (r.age >= 18) age.text = '${r.age}';
+    }
   }
 
   Future<void> uploadPhoto() async {

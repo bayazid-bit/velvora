@@ -1,23 +1,46 @@
 {
- "hosting": {
-  "public": "site",
-  "ignore": [
-   "firebase.json",
-   "**/.*"
-  ],
-  "cleanUrls": true,
-  "headers": [
-   {
-    "source": "/img/**",
-    "headers": [
-     {
-      "key": "Cache-Control",
-      "value": "public, max-age=604800"
-     }
-    ]
-   }
-  ]
- },
+ "hosting": [
+  {
+   "public": "site",
+   "ignore": [
+    "firebase.json",
+    "**/.*"
+   ],
+   "cleanUrls": true,
+   "headers": [
+    {
+     "source": "/img/**",
+     "headers": [
+      {
+       "key": "Cache-Control",
+       "value": "public, max-age=604800"
+      }
+     ]
+    }
+   ],
+   "site": "velvora"
+  },
+  {
+   "public": "site",
+   "ignore": [
+    "firebase.json",
+    "**/.*"
+   ],
+   "cleanUrls": true,
+   "headers": [
+    {
+     "source": "/img/**",
+     "headers": [
+      {
+       "key": "Cache-Control",
+       "value": "public, max-age=604800"
+      }
+     ]
+    }
+   ],
+   "site": "velvora-101ed"
+  }
+ ],
  "firestore": {
   "rules": "firestore.rules"
  }

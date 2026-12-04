@@ -4,7 +4,7 @@ compatibility_date = "2024-11-01"
 [vars]
 ADMIN_EMAIL = "bayazid.mtu@gmail.com"
 FIREBASE_PROJECT = "velvora-101ed"
-SITE = "https://velvora-101ed.web.app"
+SITE = "https://velvora.web.app"
 # comma-separated free OpenRouter models, tried in order (check openrouter.ai/models?q=free)
 OR_MODELS = "nvidia/nemotron-3.5-lightning:free,nvidia/nemotron-3-ultra-550b-a55b:free,baidu/ernie-5.5-flash-preview:free,recursive/flint-v1.0:free"
 GROQ_MODEL = "openai/gpt-oss-20b"

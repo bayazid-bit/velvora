@@ -154,7 +154,7 @@ code.k{background:#0a082e;border:1px solid var(--bd);padding:2px 7px;border-radi
     </ul></div>
   </div>
   <div class="box" style="margin-top:18px"><h3>📦 What we store, and why</h3>
-    <p style="margin:0;color:#d8ceff;font-size:14.5px">Your chats are stored on Google Firebase servers so they are there when you switch phones, and the team may review reported content for safety. You can delete all your chats inside the app (Me → ⚙ → Delete all my chats), or email us to remove your account. Read the full <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms</a>.</p>
+    <p style="margin:0;color:#d8ceff;font-size:14.5px">Your chats are stored on Google Firebase servers so they are there when you switch phones, and the team may review reported content for safety. You can delete all your chats inside the app (Me → ⚙ → Delete all my chats), or email us to remove your account. Read the full <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms</a><a href="#" id="analytics-settings">Analytics settings</a>.</p>
   </div>
 </div></section>
 
@@ -216,5 +216,6 @@ fetch('https://api.github.com/repos/'+REPO+'/releases/latest',{headers:{Accept:'
     im.onload=()=>{$('#shots').hidden=false};im.onerror=()=>im.remove();im.src=u;$('#shotlist').appendChild(im)});
 })();
 </script>
+<script src="/track.js" defer></script>
 </body>
 </html>

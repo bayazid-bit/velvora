@@ -149,12 +149,131 @@ async function handlePic(req, env, ctx, url, cors) {
   return res;
 }
 
+
+// ---------- website analytics (Cloudflare D1, free, no card) ----------
+const EEA = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH'.split(' '));
+const trkHits = new Map();
+
+function parseUA(ua) {
+  ua = ua || '';
+  const bot = /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|curl\/|wget|python|httpclient|monitor|uptime|pingdom|scanner/i.test(ua) ? 1 : 0;
+  let os = 'Other';
+  if (/Android/.test(ua)) { const m = ua.match(/Android ([\d.]+)/); os = 'Android' + (m ? ' ' + m[1].split('.')[0] : ''); }
+  else if (/iPhone|iPad|iPod/.test(ua)) os = 'iOS';
+  else if (/Windows NT/.test(ua)) os = 'Windows';
+  else if (/Mac OS X|Macintosh/.test(ua)) os = 'macOS';
+  else if (/CrOS/.test(ua)) os = 'ChromeOS';
+  else if (/Linux/.test(ua)) os = 'Linux';
+  let browser = 'Other';
+  const inapp = ua.match(/(FBAN|FBAV|Instagram|MicroMessenger|Telegram|TikTok|musical_ly|Snapchat|Line\/|Twitter)/);
+  if (inapp) browser = 'In-app (' + inapp[1].replace('FBAN', 'Facebook').replace('FBAV', 'Facebook').replace('musical_ly', 'TikTok').replace('Line/', 'Line') + ')';
+  else if (/SamsungBrowser/.test(ua)) browser = 'Samsung Internet';
+  else if (/Edg\//.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/.test(ua)) browser = 'Opera';
+  else if (/Firefox|FxiOS/.test(ua)) browser = 'Firefox';
+  else if (/Chrome|CriOS/.test(ua)) browser = 'Chrome';
+  else if (/Safari/.test(ua)) browser = 'Safari';
+  const device = /iPad|Tablet/.test(ua) ? 'Tablet' : /Mobi|Android|iPhone/.test(ua) ? 'Mobile' : 'Desktop';
+  return { bot, os, browser, device };
+}
+
+async function adminOf(req, env) {
+  try {
+    const pl = await verify((req.headers.get('Authorization') || '').replace('Bearer ', ''), env);
+    return (pl.email === env.ADMIN_EMAIL && pl.email_verified) ? pl : null;
+  } catch (e) { return null; }
+}
+
+async function handleTrack(req, env, ctx, cors, okOrigins) {
+  const done = () => new Response(null, { status: 204, headers: cors });
+  if (!env.DB) return done();
+  const origin = req.headers.get('Origin') || '';
+  if (origin && !okOrigins.includes(origin)) return done();
+  const ip = req.headers.get('CF-Connecting-IP') || '';
+  const now = Date.now();
+  const arr = (trkHits.get(ip) || []).filter(t => now - t < 60000);
+  if (arr.length >= 40) return done();
+  arr.push(now); trkHits.set(ip, arr);
+  if (trkHits.size > 5000) trkHits.clear();
+  let b; try { b = JSON.parse((await req.text()).slice(0, 2000)); } catch (e) { return done(); }
+  if (!['view', 'click', 'end', 'section'].includes(b.type)) return done();
+  const cl = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const ua = req.headers.get('User-Agent') || '', p = parseUA(ua), cf = req.cf || {};
+  try {
+    await env.DB.prepare('INSERT INTO ev (t,vid,sid,type,name,path,ref,utm,ip,country,city,asn,ua,browser,os,device,bot,lang,tz,sw,sh,val) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(now, cl(b.vid, 32), cl(b.sid, 32), b.type, cl(b.name, 60), cl(b.path, 100), cl(b.ref, 80), cl(b.utm, 80), ip, cf.country || '', cl(cf.city, 60), cl(cf.asOrganization, 60),
+        cl(ua, 300), p.browser, p.os, p.device, p.bot, cl(b.lang, 12), cl(b.tz, 40), parseInt(b.sw) || 0, parseInt(b.sh) || 0, parseInt(b.val) || 0).run();
+    if (Math.random() < 0.003) ctx.waitUntil(env.DB.prepare('DELETE FROM ev WHERE t < ?').bind(now - 90 * 864e5).run());
+  } catch (e) { /* never break the website */ }
+  return done();
+}
+
+async function handleStats(req, env, url, cors) {
+  if (!(await adminOf(req, env))) return imgJson({ error: 'forbidden' }, 403, cors);
+  if (!env.DB) return imgJson({ error: 'analytics database is not set up yet' }, 501, cors);
+  const days = Math.min(365, Math.max(1, parseInt(url.searchParams.get('days')) || 30));
+  const off = Math.max(-50400, Math.min(50400, parseInt(url.searchParams.get('off')) || 0));
+  const now = Date.now(), since = now - days * 864e5;
+  const q = (sql, ...a) => env.DB.prepare(sql).bind(...a);
+  const top = (col, extra = '', lim = 10) => q(`SELECT ${col} k, COUNT(DISTINCT vid) n FROM ev WHERE type='view' AND t>=?1 AND bot=0 ${extra} GROUP BY k ORDER BY n DESC LIMIT ${lim}`, since);
+  const r = await env.DB.batch([
+    q(`SELECT SUM(type='view') pv, COUNT(DISTINCT CASE WHEN type='view' THEN vid END) uv, COUNT(DISTINCT CASE WHEN type='view' THEN sid END) ses,
+        SUM(type='click' AND name='download') dl, COUNT(DISTINCT CASE WHEN type='click' AND name='download' THEN vid END) dlv,
+        COUNT(DISTINCT CASE WHEN type='click' AND name='age_check' THEN vid END) agev FROM ev WHERE t>=?1 AND bot=0`, since),
+    q(`SELECT strftime('%Y-%m-%d',(t/1000)+?2,'unixepoch') d, SUM(type='view') pv, COUNT(DISTINCT CASE WHEN type='view' THEN vid END) uv,
+        SUM(type='click' AND name='download') dl FROM ev WHERE t>=?1 AND bot=0 GROUP BY d ORDER BY d`, since, off),
+    top("COALESCE(NULLIF(country,''),'Unknown')", '', 12), top('browser'), top('os'), top('device'),
+    top("CASE WHEN ref='' THEN 'direct' ELSE ref END", '', 10),
+    q(`SELECT path k, COUNT(*) n FROM ev WHERE type='view' AND t>=?1 AND bot=0 GROUP BY k ORDER BY n DESC LIMIT 8`, since),
+    q(`SELECT name k, COUNT(*) n FROM ev WHERE type='click' AND t>=?1 AND bot=0 GROUP BY k ORDER BY n DESC LIMIT 14`, since),
+    q(`SELECT strftime('%H',(t/1000)+?2,'unixepoch') k, COUNT(*) n FROM ev WHERE type='view' AND t>=?1 AND bot=0 GROUP BY k ORDER BY k`, since, off),
+    q(`SELECT name k, COUNT(*) n FROM ev WHERE type='end' AND t>=?1 AND bot=0 GROUP BY k ORDER BY k`, since),
+    q(`SELECT AVG(val) a FROM ev WHERE type='end' AND val>0 AND val<1800 AND t>=?1 AND bot=0`, since),
+    q(`SELECT COUNT(*) n FROM ev WHERE t>=?1 AND bot=1`, since),
+    q(`SELECT COUNT(DISTINCT sid) n FROM ev WHERE t>=?1 AND bot=0`, now - 300000),
+    top("CASE WHEN utm='' THEN '(none)' ELSE utm END", "AND utm<>''", 8),
+  ]);
+  const R = i => (r[i] && r[i].results) || [];
+  return imgJson({ days, kpi: R(0)[0] || {}, daily: R(1), countries: R(2), browsers: R(3), os: R(4), devices: R(5), referrers: R(6), pages: R(7), clicks: R(8),
+    hours: R(9), scroll: R(10), avgTime: (R(11)[0] || {}).a || 0, bots: (R(12)[0] || {}).n || 0, live: (R(13)[0] || {}).n || 0, campaigns: R(14) }, 200, cors);
+}
+
+async function handleEvents(req, env, url, cors) {
+  if (!(await adminOf(req, env))) return imgJson({ error: 'forbidden' }, 403, cors);
+  if (!env.DB) return imgJson({ error: 'analytics database is not set up yet' }, 501, cors);
+  const sp = url.searchParams, args = [];
+  let sql = 'SELECT id,t,vid,sid,type,name,path,ref,utm,ip,country,city,asn,ua,browser,os,device,bot,lang,tz,sw,sh,val FROM ev WHERE 1=1';
+  if (sp.get('type')) { sql += ' AND type=?'; args.push(sp.get('type')); }
+  if (sp.get('vid')) { sql += ' AND vid=?'; args.push(sp.get('vid')); }
+  if (sp.get('bots') !== '1') sql += ' AND bot=0';
+  const qq = (sp.get('q') || '').trim();
+  if (qq) { sql += ' AND (ip LIKE ? OR ua LIKE ? OR country LIKE ? OR city LIKE ? OR path LIKE ? OR name LIKE ?)'; for (let i = 0; i < 6; i++) args.push('%' + qq + '%'); }
+  sql += ' ORDER BY id DESC LIMIT ' + Math.min(1000, Math.max(1, parseInt(sp.get('limit')) || 100));
+  const res = await env.DB.prepare(sql).bind(...args).all();
+  return imgJson({ rows: res.results || [] }, 200, cors);
+}
+
+async function handlePurge(req, env, url, cors) {
+  if (!(await adminOf(req, env))) return imgJson({ error: 'forbidden' }, 403, cors);
+  if (!env.DB) return imgJson({ error: 'analytics database is not set up yet' }, 501, cors);
+  const days = Math.max(0, parseInt(url.searchParams.get('days')) || 90);
+  const res = await env.DB.prepare('DELETE FROM ev WHERE t < ?').bind(Date.now() - days * 864e5).run();
+  return imgJson({ deleted: (res.meta && res.meta.changes) || 0 }, 200, cors);
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
-    const cors = { 'Access-Control-Allow-Origin': env.SITE || '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' };
+    const okOrigins = [env.SITE, 'https://velvora-101ed.web.app', 'https://velvora.web.app', 'https://velvora-101ed.firebaseapp.com', 'https://velvora.firebaseapp.com'].filter(Boolean);
+    const reqOrigin = req.headers.get('Origin') || '';
+    const cors = { 'Access-Control-Allow-Origin': okOrigins.includes(reqOrigin) ? reqOrigin : (env.SITE || '*'), 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS' };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (url.pathname.startsWith('/pic/')) return handlePic(req, env, ctx, url, cors);
+    if (url.pathname === '/geo') { const c = (req.cf && req.cf.country) || ''; return imgJson({ country: c, consent: c === '' ? true : EEA.has(c) }, 200, cors); }
+    if (url.pathname === '/track' && req.method === 'POST') return handleTrack(req, env, ctx, cors, okOrigins);
+    if (url.pathname === '/stats' && req.method === 'GET') return handleStats(req, env, url, cors);
+    if (url.pathname === '/events' && req.method === 'GET') return handleEvents(req, env, url, cors);
+    if (url.pathname === '/purge' && req.method === 'POST') return handlePurge(req, env, url, cors);
     if (req.method !== 'POST') return new Response('ok');
     if (url.pathname === '/upload') return handleUpload(req, env, url, cors);
     let pl;

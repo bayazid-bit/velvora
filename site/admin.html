@@ -76,8 +76,28 @@ const DEF_METHODS=[
  {id:'litecoin',emoji:'Ł',name:'Litecoin (LTC)',type:'crypto',network:'Litecoin',address:'PASTE-YOUR-LTC-ADDRESS',explorer:'https://litecoinspace.org/tx/{tx}',note:'Send the pack price in LTC at the current price. Fees are tiny. Paste the transaction hash below.',enabled:false},
  {id:'bitcoin',emoji:'₿',name:'Bitcoin (BTC)',type:'crypto',network:'Bitcoin',address:'PASTE-YOUR-BTC-ADDRESS',explorer:'https://mempool.space/tx/{tx}',note:'Send the pack price in BTC at the current price. Fees vary, best for bigger packs.',enabled:false},
  {id:'mobile_wallet',emoji:'📱',name:'bKash / Nagad (Send Money)',type:'wallet',network:'Mobile wallet',address:'PASTE-YOUR-NUMBER',explorer:'',note:'Send Money to this number and paste the TrxID.',enabled:false}];
+const agoMs=t=>{const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
+async function wapi(path,opt={}){
+ if(!workerUrl)throw new Error('workerUrl is missing in site/fbconfig.js');
+ const tok=await auth.currentUser.getIdToken();
+ const r=await fetch(workerUrl+path,{method:opt.method||'GET',headers:{Authorization:'Bearer '+tok}});
+ if(!r.ok){let m='';try{m=(await r.json()).error}catch(e){}throw new Error(m||('HTTP '+r.status))}
+ return r.json();
+}
+async function loadActivity(){
+ const box=$('#act');if(!box)return;
+ const type=($('#at')||{}).value||'',q=($('#aq')||{}).value||'',bots=($('#ab')||{}).checked?1:0;
+ let r;try{r=await wapi(`/events?limit=150&type=${encodeURIComponent(type)}&q=${encodeURIComponent(q)}&bots=${bots}`)}catch(e){box.innerHTML='<div class="empty">'+esc(e.message)+'</div>';return}
+ S.act=r.rows;
+ box.innerHTML='<table><tr><th>When</th><th>Event</th><th>Page</th><th>IP address</th><th>Location</th><th>Device</th><th>Came from</th></tr>'+(r.rows.map(e=>`<tr class="row" data-a="vj" data-vid="${esc(e.vid)}" title="${esc(e.ua)}"><td>${agoMs(e.t)}</td>
+ <td><span class="badge ${e.type==='click'&&e.name==='download'?'g':e.type==='click'?'p':e.type==='view'?'c':''}">${esc(e.type)}${e.name?': '+esc(e.name):''}</span>${e.bot?' <span class="badge r">bot</span>':''}</td>
+ <td>${esc(e.path)}</td><td><code>${esc(e.ip)}</code></td><td>${esc([e.city,e.country].filter(Boolean).join(', ')||'—')}</td>
+ <td>${esc(e.browser)} · ${esc(e.os)} · ${esc(e.device)}</td><td>${esc(e.ref||e.utm||'—')}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No activity yet. Open your website in a normal browser window and check again.</td></tr>')+'</table>';
+}
+const S0=1;
 const S={users:[],events:[],orders:[],chars:[],uMap:{},t:0,upage:1,ufilter:'all',uq:'',usort:'createdAt',otab:'pending',rtab:'report'};
 let charts=[],timer=null,cur='dashboard';
+S.vdays=30;
 Chart.defaults.color='#8f97c4';Chart.defaults.borderColor='rgba(255,255,255,.06)';Chart.defaults.font.family='Inter,system-ui,sans-serif';
 const PAL=['#ff3fa4','#8e2de2','#38bdf8','#2ecc9a','#ffb84d','#ff5c7a','#6c7ae0','#c084fc'];
 function mk(id,c){const el=document.getElementById(id);if(el)charts.push(new Chart(el,c))}
@@ -96,10 +116,10 @@ async function load(force){
  S.users=u.docs.map(d=>({id:d.id,...d.data()}));S.events=e.docs.map(d=>({id:d.id,...d.data()}));S.orders=o.docs.map(d=>({id:d.id,...d.data()}));S.chars=c.docs.map(d=>({id:d.id,...d.data()}));
  S.uMap={};S.users.forEach(x=>S.uMap[x.id]=x);S.t=Date.now();
 }
-const NAV=[['dashboard','📊','Dashboard'],['users','👥','Users'],['live','⚡','Live activity'],['orders','💰','Orders'],['characters','🎭','Characters'],['reports','🚩','Reports & feedback'],['settings','📣','App content'],['store','🏪','Store']];
+const NAV=[['dashboard','📊','Dashboard'],['visitors','🌐','Website visitors'],['users','👥','Users'],['live','⚡','Live activity'],['orders','💰','Orders'],['characters','🎭','Characters'],['reports','🚩','Reports & feedback'],['settings','📣','App content'],['store','🏪','Store']];
 $('#nav').innerHTML=NAV.map(([k,i,l])=>`<button data-t="${k}"><span>${i}</span>${l}</button>`).join('');
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)};
-$('#signin').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider());
+$('#signin').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(e=>{$('#deny').textContent='Sign-in failed: '+(e.code||e.message)+(e.code==='auth/unauthorized-domain'?' . Add this domain under Firebase Console > Authentication > Settings > Authorized domains.':'')});
 $('#out').onclick=()=>signOut(auth);
 $('#refresh').onclick=async()=>{toast('Refreshing…');await load(true);show(cur);toast('Data updated')};
 onAuthStateChanged(auth,u=>{
@@ -196,6 +216,46 @@ async orders(){
  <td><code style="word-break:break-all">${esc(o.txRef)}</code> <button class="btn g sm" data-a="copyref" data-v="${esc(o.txRef)}">Copy</button><br>${link(o)} ${rc[(o.txRef||'').trim().toLowerCase()]>1?'<span class="badge r">Duplicate reference</span>':''}</td>
  <td>${fmt(o.createdAt)}</td><td><span class="badge ${o.status==='approved'?'g':o.status==='rejected'?'r':'y'}">${o.status}</span></td>
  <td>${o.status==='pending'?`<button class="btn sm" data-a="approve" data-id="${esc(o.id)}">Approve</button> <button class="btn d sm" data-a="reject" data-id="${esc(o.id)}">Reject</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nothing here</td></tr>'}</table></div></div>`},
+async visitors(){
+ const off=-new Date().getTimezoneOffset()*60;
+ let d;
+ try{d=await wapi(`/stats?days=${S.vdays}&off=${off}`)}catch(e){
+  $('#view').innerHTML=`<h2>Website visitors</h2><div class="card">Could not load analytics: <b>${esc(e.message)}</b><p style="color:var(--m)">First time? Run <code>bash tools/setup_analytics.sh</code> once in your project folder, then reload this page.</p></div>`;return}
+ let gh=null;try{const rr=await fetch('https://api.github.com/repos/bayazid-bit/velvora/releases?per_page=30');if(rr.ok){gh={total:0};(await rr.json()).forEach(r=>(r.assets||[]).filter(a=>/\.apk$/.test(a.name)).forEach(a=>gh.total+=a.download_count))}}catch(e){}
+ const k=d.kpi||{},uv=k.uv||0,pct=(a,b)=>b?Math.round((a||0)/b*100)+'%':'—';
+ charts.forEach(c=>c.destroy());charts=[];
+ $('#view').innerHTML=`<h2>Website visitors <span class="badge g">live now: ${d.live}</span></h2><div class="sub">Real visitors only. ${d.bots} bot hits were ignored. IP addresses and browsers are kept for 90 days.</div>
+ <div class="tabs">${[7,30,90].map(n=>`<button data-vd="${n}" class="${S.vdays===n?'on':''}">Last ${n} days</button>`).join('')}</div>
+ <div class="grid k4">${kpi('Visitors','🌐',uv,`${k.ses||0} sessions`)}${kpi('Page views','👁',k.pv||0,`${(k.pv/Math.max(1,uv)).toFixed(1)} per visitor`)}
+ ${kpi('Download clicks','⬇',k.dl||0,`${pct(k.dlv,uv)} of visitors`)}${kpi('APK downloads (GitHub)','📦',gh?gh.total:'—','all time, counted by GitHub')}
+ ${kpi('Confirmed 18+','🔞',k.agev||0,`${pct(k.agev,uv)} of visitors`)}${kpi('Avg time on page','⏱',Math.round(d.avgTime||0)+'s','visitors who left')}
+ ${kpi('Countries','🌍',(d.countries||[]).length,'in the top list')}${kpi('Bot hits ignored','🤖',d.bots,'crawlers & scanners')}</div>
+ <div class="grid g2" style="margin-top:14px"><div class="card"><h3>Visitors & download clicks <small>per day</small></h3><div class="cv"><canvas id="v1"></canvas></div></div>
+ <div class="card"><h3>Visitor funnel</h3><div class="cv"><canvas id="v2"></canvas></div></div></div>
+ <div class="grid g3" style="margin-top:14px"><div class="card"><h3>Top countries</h3><div class="cv s"><canvas id="v3"></canvas></div></div>
+ <div class="card"><h3>Devices</h3><div class="cv s"><canvas id="v4"></canvas></div></div><div class="card"><h3>Browsers</h3><div class="cv s"><canvas id="v5"></canvas></div></div>
+ <div class="card"><h3>Operating systems</h3><div class="cv s"><canvas id="v6"></canvas></div></div><div class="card"><h3>Where visitors come from</h3><div class="cv s"><canvas id="v7"></canvas></div></div>
+ <div class="card"><h3>Busiest hours <small>your time</small></h3><div class="cv s"><canvas id="v8"></canvas></div></div>
+ <div class="card"><h3>How far people scroll <small>% of visitors who left</small></h3><div class="cv s"><canvas id="v9"></canvas></div></div>
+ <div class="card"><h3>What people click</h3><table>${(d.clicks||[]).map(c=>`<tr><td>${esc(c.k)}</td><td style="text-align:right"><b>${c.n}</b></td></tr>`).join('')||'<tr><td class="empty">No clicks yet</td></tr>'}</table></div>
+ <div class="card"><h3>Campaign links <small>?utm_source=…</small></h3><table>${(d.campaigns||[]).map(c=>`<tr><td>${esc(c.k)}</td><td style="text-align:right"><b>${c.n}</b></td></tr>`).join('')||'<tr><td class="empty">None yet. Add ?utm_source=name to your links.</td></tr>'}</table></div></div>
+ <div class="card" style="margin-top:14px"><h3>Latest activity <span><button class="btn g sm" data-a="vcsv">⬇ CSV</button> <button class="btn d sm" data-a="purge">Delete old data…</button></span></h3>
+ <div class="bar"><select id="at"><option value="">All events</option><option>view</option><option>click</option><option>section</option><option>end</option></select><input id="aq" placeholder="Search IP, country, browser, page…"><label><input type="checkbox" id="ab"> show bots</label></div>
+ <div class="tw" id="act"><div class="empty">Loading…</div></div></div>`;
+ const lab=(d.daily||[]).map(x=>x.d.slice(5));
+ mk('v1',{type:'line',data:{labels:lab,datasets:[{label:'Visitors',data:(d.daily||[]).map(x=>x.uv),borderColor:'#38bdf8',backgroundColor:'#38bdf833',fill:true,tension:.35},{label:'Download clicks',data:(d.daily||[]).map(x=>x.dl),borderColor:'#ff3fa4',tension:.35}]},options:{maintainAspectRatio:false,scales:{y:{beginAtZero:true,ticks:{precision:0}}}}});
+ mk('v2',{type:'bar',data:{labels:['Visitors','Ticked 18+','Clicked download'],datasets:[{data:[uv,k.agev||0,k.dlv||0],backgroundColor:['#38bdf8','#ffb84d','#2ecc9a'],borderRadius:8}]},options:{indexAxis:'y',maintainAspectRatio:false,plugins:{legend:{display:false}}}});
+ const bar=(id,arr,col)=>mk(id,{type:'bar',data:{labels:(arr||[]).map(x=>x.k),datasets:[{data:(arr||[]).map(x=>x.n),backgroundColor:col,borderRadius:6}]},options:{indexAxis:'y',maintainAspectRatio:false,plugins:{legend:{display:false}}}});
+ const pie=(id,arr)=>mk(id,{type:'doughnut',data:{labels:(arr||[]).map(x=>x.k),datasets:[{data:(arr||[]).map(x=>x.n),backgroundColor:PAL,borderWidth:0}]},options:{maintainAspectRatio:false,cutout:'60%',plugins:{legend:{position:'right',labels:{boxWidth:10}}}}});
+ bar('v3',d.countries,'#8e2de2');pie('v4',d.devices);pie('v5',d.browsers);pie('v6',d.os);bar('v7',d.referrers,'#ff3fa4');
+ const hm={};(d.hours||[]).forEach(h=>hm[h.k]=h.n);const hl=Array.from({length:24},(_,i)=>String(i).padStart(2,'0'));
+ mk('v8',{type:'bar',data:{labels:hl,datasets:[{data:hl.map(h=>hm[h]||0),backgroundColor:'#ffb84d',borderRadius:4}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{ticks:{precision:0}}}}});
+ const sc={};(d.scroll||[]).forEach(x=>sc[x.k]=x.n);const tot=Object.values(sc).reduce((a,b)=>a+b,0)||1;
+ const reach=[['Any',100],['25%+',(sc['25']||0)+(sc['50']||0)+(sc['75']||0)+(sc['100']||0)],['50%+',(sc['50']||0)+(sc['75']||0)+(sc['100']||0)],['75%+',(sc['75']||0)+(sc['100']||0)],['100%',sc['100']||0]];
+ mk('v9',{type:'bar',data:{labels:reach.map(r=>r[0]),datasets:[{data:reach.map((r,i)=>i?Math.round(r[1]/tot*100):100),backgroundColor:'#2ecc9a',borderRadius:6}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{max:100}}}});
+ $('#at').onchange=loadActivity;$('#ab').onchange=loadActivity;let tm;$('#aq').oninput=()=>{clearTimeout(tm);tm=setTimeout(loadActivity,350)};
+ loadActivity();
+},
 async characters(){
  await ensureUsers(S.chars.map(c=>c.owner));
  const pend=S.chars.filter(c=>c.needsReview),rest=S.chars.filter(c=>!c.needsReview);
@@ -262,11 +322,18 @@ document.body.addEventListener('click',async e=>{
  const go=e.target.closest('[data-go]');if(go){show(go.dataset.go);return}
  const ur=e.target.closest('[data-u]');if(ur&&!ur.dataset.a){openUser(ur.dataset.u);return}
  const ot=e.target.closest('[data-ot]');if(ot){S.otab=ot.dataset.ot;V.orders();return}
+ const vd=e.target.closest('[data-vd]');if(vd){S.vdays=+vd.dataset.vd;V.visitors();return}
  const rt=e.target.closest('[data-rt]');if(rt){S.rtab=rt.dataset.rt;show('reports');return}
  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
  try{
  if(a==='copy'){navigator.clipboard.writeText(b.dataset.v);toast('Email copied')}
  if(a==='copyref'){navigator.clipboard.writeText(b.dataset.v);toast('Copied')}
+ if(a==='vj'){const r=await wapi('/events?limit=300&bots=1&vid='+encodeURIComponent(b.dataset.vid));const rows=r.rows.slice().reverse();const f=rows[0]||{};
+  $('#drawer').innerHTML=`<button class="x" data-x>✕</button><h3>Visitor journey</h3><div class="card" style="margin-bottom:14px"><b>IP</b> <code>${esc(f.ip)}</code><br><b>Location</b> ${esc([f.city,f.country].filter(Boolean).join(', ')||'—')} · <b>Network</b> ${esc(f.asn||'—')}<br><b>Device</b> ${esc(f.browser)} · ${esc(f.os)} · ${esc(f.device)} · screen ${f.sw}×${f.sh}<br><b>Language</b> ${esc(f.lang)} · <b>Time zone</b> ${esc(f.tz)}<br><b>User agent</b><div style="font-size:12px;color:var(--m);word-break:break-all">${esc(f.ua)}</div></div>
+  ${rows.map(e=>`<div style="padding:6px 0;border-bottom:1px solid var(--bd)"><span class="badge ${e.type==='click'?'p':'c'}">${esc(e.type)}</span> ${esc(e.name||'')} <small style="color:var(--m)">${esc(e.path)} · ${new Date(e.t).toLocaleString()}${e.type==='end'?' · stayed '+e.val+'s':''}</small></div>`).join('')}`;$('#drawer').classList.add('on')}
+ if(a==='purge'){const r=await promptBox('Delete old visitor data','Delete everything older than how many days? (0 = delete all)','90');if(r){const n=parseInt(r.v);if(!isNaN(n)&&await confirmBox('Delete visitor data?','This removes IP addresses and browser details older than '+n+' days. It cannot be undone.')){const x=await wapi('/purge?days='+n,{method:'POST'});toast(x.deleted+' records deleted');V.visitors()}}}
+ if(a==='vcsv'){const r=[['time','type','name','page','ip','country','city','browser','os','device','referrer','user agent']].concat((S.act||[]).map(e=>[new Date(e.t).toISOString(),e.type,e.name,e.path,e.ip,e.country,e.city,e.browser,e.os,e.device,e.ref,e.ua]));
+  const bl=new Blob([r.map(l=>l.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n')],{type:'text/csv'});const lk=document.createElement('a');lk.href=URL.createObjectURL(bl);lk.download='visitors.csv';lk.click()}
  if(a==='coins'){const r=await promptBox('Adjust coins','Enter a number (negative removes coins)','10');const n=parseInt(r&&r.v);if(n){await updateDoc(doc(db,'users',id),{coins:increment(n)});S.uMap[id].coins=(S.uMap[id].coins||0)+n;toast('Coins updated');openUser(id)}}
  if(a==='ban'){const r=await confirmBox(b.dataset.v==='1'?'Ban this user?':'Unban this user?','This takes effect the next time they open the app.');if(r){await updateDoc(doc(db,'users',id),{banned:b.dataset.v==='1'});S.uMap[id].banned=b.dataset.v==='1';toast('Done');openUser(id)}}
  if(a==='chat'){const cd=await getDoc(doc(db,'users',b.dataset.u,'chats',id));const lg=cd.exists()?(cd.data().log||[]):[];let h=lg.map(m=>`<div class="m ${m.r==='u'?'u2':''}">${esc(m.t)}</div>`).join('');

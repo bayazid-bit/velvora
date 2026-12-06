@@ -13,3 +13,8 @@ GEMINI_MODEL = "gemini-2.5-flash"
 [[kv_namespaces]]
 binding = "IMG"
 id = "a89fc69168d04f598b04f6c340f42b29"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "velvora-analytics"
+database_id = "72fa23f6-59ea-4c12-a8ff-3beba2ca0c93"
